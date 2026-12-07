@@ -1339,7 +1339,7 @@ tiktok[utype]="$resultunlocktype"
 return
 fi
 local STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com"|gunzip 2>/dev/null)
-[[ $Ftmpresult == *"Please wait..."* ]]&&STmpresult=$(curl -$1 $useNIC $usePROXY --user-agent "$UA_Browser" -sL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com/explore"|gunzip 2>/dev/null)
+[[ $STmpresult == *"Please wait..."* ]]&&STmpresult=$(curl -$1 $useNIC $usePROXY --user-agent "$UA_Browser" -sL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com/explore"|gunzip 2>/dev/null)
 local SRegion=$(echo $STmpresult|grep '"region":'|sed 's/.*"region"//'|cut -f2 -d'"')
 if [ -n "$SRegion" ];then
 tiktok[ustatus]="${smedia[idc]}"
@@ -1455,31 +1455,55 @@ local result1=$(Check_DNS_1 "www.netflix.com")
 local result2=$(Check_DNS_2 "www.netflix.com")
 local result3=$(Check_DNS_3 "netflix.com")
 local resultunlocktype=$(Get_Unlock_Type $result1 $result2 $result3)
-local result1=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -fsL -X GET --max-time 10 --tlsv1.3 "https://www.netflix.com/title/81280792" 2>&1)
-local result2=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -fsL -X GET --max-time 10 --tlsv1.3 "https://www.netflix.com/title/70143836" 2>&1)
-if [ -z "$result1" ]||[ -z "$result2" ];then
+local resp1 resp2 code1 code2 body1 body2 region="" unavail1=0 unavail2=0
+resp1=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sL -X GET --max-time 10 --tlsv1.3 --write-out '\n%{http_code}' "https://www.netflix.com/title/81280792" 2>/dev/null)
+resp2=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sL -X GET --max-time 10 --tlsv1.3 --write-out '\n%{http_code}' "https://www.netflix.com/title/70143836" 2>/dev/null)
+code1=$(printf '%s' "$resp1"|tail -n 1|tr -d '\r')
+body1=$(printf '%s' "$resp1"|sed '$d')
+code2=$(printf '%s' "$resp2"|tail -n 1|tr -d '\r')
+body2=$(printf '%s' "$resp2"|sed '$d')
+if [ -z "$code1" ]||[ "$code1" = "000" ]||[ -z "$code2" ]||[ "$code2" = "000" ];then
 netflix[ustatus]="${smedia[bad]}"
 netflix[uregion]="${smedia[nodata]}"
 netflix[utype]="${smedia[nodata]}"
 return
 fi
-region=$(echo "$result1"|sed -n 's/.*"id":"\([^"]*\)".*"countryName":"[^"]*".*/\1/p'|head -n1)
-[[ -n $region ]]&&region=$(echo "$result2"|sed -n 's/.*"id":"\([^"]*\)".*"countryName":"[^"]*".*/\1/p'|head -n1)
-result1=$(echo $result1|grep 'Oh no!')
-result2=$(echo $result2|grep 'Oh no!')
-if [ -n "$result1" ]&&[ -n "$result2" ];then
-netflix[ustatus]="${smedia[org]}"
-netflix[uregion]="  [$region]   "
-netflix[utype]="$resultunlocktype"
-return
-fi
-if [ -z "$result1" ]||[ -z "$result2" ];then
-netflix[ustatus]="${smedia[yes]}"
-netflix[uregion]="  [$region]   "
-netflix[utype]="$resultunlocktype"
-return
-fi
+if [ "$code1" = "403" ]&&[ "$code2" = "403" ];then
 netflix[ustatus]="${smedia[no]}"
+netflix[uregion]="${smedia[nodata]}"
+netflix[utype]="${smedia[nodata]}"
+return
+fi
+region=$(printf '%s' "$body1"|sed -n 's/.*"id":"\([^"]*\)".*"countryName":"[^"]*".*/\1/p'|head -n1)
+[[ -z $region ]]&&region=$(printf '%s' "$body2"|sed -n 's/.*"id":"\([^"]*\)".*"countryName":"[^"]*".*/\1/p'|head -n1)
+local reg_cell="${smedia[nodata]}"
+if [[ "$region" =~ ^[A-Za-z]{2}$ ]];then
+region="${region^^}"
+if [ "$region" = "CN" ];then
+reg_cell="  $Font_Red[CN]$Font_Green   "
+else
+reg_cell="  [$region]   "
+fi
+fi
+if [ "$code1" = "404" ]||grep -q 'Oh no!' <<<"$body1";then
+unavail1=1
+fi
+if [ "$code2" = "404" ]||grep -q 'Oh no!' <<<"$body2";then
+unavail2=1
+fi
+if [ "$unavail1" -eq 1 ]&&[ "$unavail2" -eq 1 ];then
+netflix[ustatus]="${smedia[org]}"
+netflix[uregion]="$reg_cell"
+netflix[utype]="$resultunlocktype"
+return
+fi
+if { [ "$code1" = "200" ]&&[ "$unavail1" -eq 0 ]; }||{ [ "$code2" = "200" ]&&[ "$unavail2" -eq 0 ]; };then
+netflix[ustatus]="${smedia[yes]}"
+netflix[uregion]="$reg_cell"
+netflix[utype]="$resultunlocktype"
+return
+fi
+netflix[ustatus]="${smedia[bad]}"
 netflix[uregion]="${smedia[nodata]}"
 netflix[utype]="${smedia[nodata]}"
 }
@@ -1543,8 +1567,8 @@ local checkunlockurl="www.primevideo.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sL --max-time 10 "https://www.primevideo.com" 2>&1)
-if [[ $tmpresult == "curl"* ]];then
+local tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL --max-time 10 "https://www.primevideo.com" 2>&1)
+if [[ -z $tmpresult || $tmpresult == "curl"* ]];then
 amazon[ustatus]="${smedia[bad]}"
 amazon[uregion]="${smedia[nodata]}"
 amazon[utype]="${smedia[nodata]}"
@@ -1701,13 +1725,21 @@ if [ "$mute" = "false" ];then
 instagram_audio[ustatus]="${smedia[yes]}"
 instagram_audio[uregion]="$reg_cell"
 instagram_audio[utype]="$resultunlocktype"
+elif [ "$region" = "CN" ];then
+instagram_audio[ustatus]="${smedia[cn]}"
+instagram_audio[uregion]="$reg_cell"
+instagram_audio[utype]="${smedia[nodata]}"
 else
 instagram_audio[ustatus]="${smedia[no]}"
 instagram_audio[uregion]="$reg_cell"
 instagram_audio[utype]="${smedia[nodata]}"
 fi
 elif [ "$saw_blocked" -eq 1 ];then
+if [ "$region" = "CN" ];then
+instagram_audio[ustatus]="${smedia[cn]}"
+else
 instagram_audio[ustatus]="${smedia[no]}"
+fi
 instagram_audio[uregion]="$reg_cell"
 instagram_audio[utype]="${smedia[nodata]}"
 else
@@ -2681,7 +2713,7 @@ media_updates+=".Media |= . * { Meta: { Status: \"$(clean_ansi "${meta[ustatus]:
 media_updates+=".Media |= . * { Spotify: { Status: \"$(clean_ansi "${spotify[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { TikTok: { Region: \"$(clean_ansi "${tiktok[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { DisneyPlus: { Region: \"$(clean_ansi "${disney[uregion]//[][]/}")\" } } | "
-media_updates+=".Media |= . * { Netflix: { Region: \"$(clean_ansi "${netflix[uregion]//[][]/}")\" } } | "
+media_updates+=".Media |= . * { Netflix: { Region: \"$(clean_ansi "${netflix[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { Youtube: { Region: \"$(clean_ansi "${youtube[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { AmazonPrimeVideo: { Region: \"$(clean_ansi "${amazon[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { Reddit: { Region: \"$(clean_ansi "${reddit[uregion]}"|tr -d '[]')\" } } | "

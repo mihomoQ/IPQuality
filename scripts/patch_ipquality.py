@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Deterministically patch upstream xykt/IPQuality ip.sh:
 1. Remove all sponsor ads (disable show_ad, no ad*.ans / sponsor.ans fetches)
-2. Fix MediaUnlockTest_Reddit (TLS 1.3 + HTTP/2, clean headers, IPv6 CNAME fix, 200-block guard)
-3. Add MediaUnlockTest_InstagramAudio (licensed music should_mute_audio + region + GraphQL fallback)
-4. Add MediaUnlockTest_Meta (Facebook/Meta GeoIP country with CN/送中 red highlight)
-5. Add MediaUnlockTest_Spotify (Spotify registration check via spclient signup API)
-6. Render [CN] in red ($Font_Red[CN]$Font_Green) whenever a service is geolocated to CN,
-   while sanitizing ANSI before stripping brackets in save_json()
-7. Optimize show_media() into a crisp 5+5 two-row grid (70/72 cols) vertically aligned
-   on the exact same 12-col rails as Section 2 (show_type)
+2. Fix upstream MediaUnlockTest_Netflix (403/404 status handling, -z region fallback, empty-region guard),
+   MediaUnlockTest_PrimeVideo_Region (-sSL + empty check so IPv6/network errors report Failed, not Block),
+   and MediaUnlockTest_TikTok (STmpresult fallback typo)
+3. Fix MediaUnlockTest_Reddit (TLS 1.3 + HTTP/2, clean headers, IPv6 CNAME fix, 200-block guard)
+4. Add MediaUnlockTest_InstagramAudio (licensed music should_mute_audio + region + GraphQL fallback,
+   unified CN status when muted in CN)
+5. Add MediaUnlockTest_Meta (Facebook/Meta GeoIP country with CN/送中 red highlight)
+6. Add MediaUnlockTest_Spotify (Spotify registration check via spclient signup API)
+7. Render [CN] in red while sanitizing ANSI before stripping brackets in save_json()
+8. Optimize show_media() into a slim 5x2 dual-column layout (5 rows, 71/72 cols, centered divider)
 """
 
 from __future__ import annotations
@@ -21,6 +23,70 @@ from pathlib import Path
 NEW_DECLARATIONS = """declare -A instagram_audio
 declare -A meta
 declare -A spotify"""
+
+NEW_NETFLIX_FUNC = r"""function MediaUnlockTest_Netflix(){
+local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Netflix $Font_Suffix"
+((ibar_step+=3))
+show_progress_bar "$temp_info" $((40-8-${sinfo[lmedia]}))&
+bar_pid="$!"&&disown "$bar_pid"
+trap "kill_progress_bar" RETURN
+netflix=()
+local result1=$(Check_DNS_1 "www.netflix.com")
+local result2=$(Check_DNS_2 "www.netflix.com")
+local result3=$(Check_DNS_3 "netflix.com")
+local resultunlocktype=$(Get_Unlock_Type $result1 $result2 $result3)
+local resp1 resp2 code1 code2 body1 body2 region="" unavail1=0 unavail2=0
+resp1=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sL -X GET --max-time 10 --tlsv1.3 --write-out '\n%{http_code}' "https://www.netflix.com/title/81280792" 2>/dev/null)
+resp2=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sL -X GET --max-time 10 --tlsv1.3 --write-out '\n%{http_code}' "https://www.netflix.com/title/70143836" 2>/dev/null)
+code1=$(printf '%s' "$resp1"|tail -n 1|tr -d '\r')
+body1=$(printf '%s' "$resp1"|sed '$d')
+code2=$(printf '%s' "$resp2"|tail -n 1|tr -d '\r')
+body2=$(printf '%s' "$resp2"|sed '$d')
+if [ -z "$code1" ]||[ "$code1" = "000" ]||[ -z "$code2" ]||[ "$code2" = "000" ];then
+netflix[ustatus]="${smedia[bad]}"
+netflix[uregion]="${smedia[nodata]}"
+netflix[utype]="${smedia[nodata]}"
+return
+fi
+if [ "$code1" = "403" ]&&[ "$code2" = "403" ];then
+netflix[ustatus]="${smedia[no]}"
+netflix[uregion]="${smedia[nodata]}"
+netflix[utype]="${smedia[nodata]}"
+return
+fi
+region=$(printf '%s' "$body1"|sed -n 's/.*"id":"\([^"]*\)".*"countryName":"[^"]*".*/\1/p'|head -n1)
+[[ -z $region ]]&&region=$(printf '%s' "$body2"|sed -n 's/.*"id":"\([^"]*\)".*"countryName":"[^"]*".*/\1/p'|head -n1)
+local reg_cell="${smedia[nodata]}"
+if [[ "$region" =~ ^[A-Za-z]{2}$ ]];then
+region="${region^^}"
+if [ "$region" = "CN" ];then
+reg_cell="  $Font_Red[CN]$Font_Green   "
+else
+reg_cell="  [$region]   "
+fi
+fi
+if [ "$code1" = "404" ]||grep -q 'Oh no!' <<<"$body1";then
+unavail1=1
+fi
+if [ "$code2" = "404" ]||grep -q 'Oh no!' <<<"$body2";then
+unavail2=1
+fi
+if [ "$unavail1" -eq 1 ]&&[ "$unavail2" -eq 1 ];then
+netflix[ustatus]="${smedia[org]}"
+netflix[uregion]="$reg_cell"
+netflix[utype]="$resultunlocktype"
+return
+fi
+if { [ "$code1" = "200" ]&&[ "$unavail1" -eq 0 ]; }||{ [ "$code2" = "200" ]&&[ "$unavail2" -eq 0 ]; };then
+netflix[ustatus]="${smedia[yes]}"
+netflix[uregion]="$reg_cell"
+netflix[utype]="$resultunlocktype"
+return
+fi
+netflix[ustatus]="${smedia[bad]}"
+netflix[uregion]="${smedia[nodata]}"
+netflix[utype]="${smedia[nodata]}"
+}"""
 
 NEW_MEDIA_FUNCS = r"""function MediaUnlockTest_Reddit(){
 local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Reddit $Font_Suffix"
@@ -160,13 +226,21 @@ if [ "$mute" = "false" ];then
 instagram_audio[ustatus]="${smedia[yes]}"
 instagram_audio[uregion]="$reg_cell"
 instagram_audio[utype]="$resultunlocktype"
+elif [ "$region" = "CN" ];then
+instagram_audio[ustatus]="${smedia[cn]}"
+instagram_audio[uregion]="$reg_cell"
+instagram_audio[utype]="${smedia[nodata]}"
 else
 instagram_audio[ustatus]="${smedia[no]}"
 instagram_audio[uregion]="$reg_cell"
 instagram_audio[utype]="${smedia[nodata]}"
 fi
 elif [ "$saw_blocked" -eq 1 ];then
+if [ "$region" = "CN" ];then
+instagram_audio[ustatus]="${smedia[cn]}"
+else
 instagram_audio[ustatus]="${smedia[no]}"
+fi
 instagram_audio[uregion]="$reg_cell"
 instagram_audio[utype]="${smedia[nodata]}"
 else
@@ -421,7 +495,24 @@ def patch_content(source: str) -> str:
         1,
     )
 
-    # 2. Replace MediaUnlockTest_Reddit with fixed Reddit + InstagramAudio, Meta, Spotify
+    # 2a. Fix upstream bugs in Netflix, AmazonPV, and TikTok
+    text = replace_bash_function(text, "MediaUnlockTest_Netflix", NEW_NETFLIX_FUNC)
+    text = text.replace(
+        'local tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sL --max-time 10 "https://www.primevideo.com" 2>&1)\n'
+        'if [[ $tmpresult == "curl"* ]];then\n'
+        'amazon[ustatus]="${smedia[bad]}"',
+        'local tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL --max-time 10 "https://www.primevideo.com" 2>&1)\n'
+        'if [[ -z $tmpresult || $tmpresult == "curl"* ]];then\n'
+        'amazon[ustatus]="${smedia[bad]}"',
+        1,
+    )
+    text = text.replace(
+        '[[ $Ftmpresult == *"Please wait..."* ]]&&STmpresult=',
+        '[[ $STmpresult == *"Please wait..."* ]]&&STmpresult=',
+        1,
+    )
+
+    # 2b. Replace MediaUnlockTest_Reddit with fixed Reddit + InstagramAudio, Meta, Spotify
     text = replace_bash_function(text, "MediaUnlockTest_Reddit", NEW_MEDIA_FUNCS)
 
     # 3. Replace show_media with 5+5 aligned grid (<= 72 cols)
@@ -444,7 +535,11 @@ def patch_content(source: str) -> str:
         1,
     )
 
-    # 6. Sanitize ANSI before stripping brackets for Reddit & Youtube Region in save_json()
+    # 6. Sanitize ANSI before stripping brackets for Netflix, Reddit & Youtube Region in save_json()
+    text = text.replace(
+        'media_updates+=".Media |= . * { Netflix: { Region: \\"$(clean_ansi "${netflix[uregion]//[][]/}")\\" } } | "\n',
+        'media_updates+=".Media |= . * { Netflix: { Region: \\"$(clean_ansi "${netflix[uregion]}"|tr -d \'[]\')\\" } } | "\n',
+    )
     text = text.replace(
         'media_updates+=".Media |= . * { Reddit: { Region: \\"$(clean_ansi "${reddit[uregion]//[][]/}")\\" } } | "\n',
         'media_updates+=".Media |= . * { Reddit: { Region: \\"$(clean_ansi "${reddit[uregion]}"|tr -d \'[]\')\\" } } | "\n',

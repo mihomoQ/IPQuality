@@ -73,8 +73,10 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
     if re.search(r"^[ \t]*show_ad[ \t]*;?[ \t]*$", text, re.MULTILINE):
         raise AssertionError("Found active standalone show_ad call in ip.sh")
 
-    # 3. Required functions present
+    # 3. Required functions & bug-fix assertions present
     for fn in (
+        "MediaUnlockTest_Netflix",
+        "MediaUnlockTest_PrimeVideo_Region",
         "MediaUnlockTest_Reddit",
         "MediaUnlockTest_InstagramAudio",
         "MediaUnlockTest_Meta",
@@ -83,6 +85,10 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
     ):
         if f"{fn}()" not in text:
             raise AssertionError(f"Missing function {fn}() in ip.sh")
+    if '[[ $Ftmpresult == *"Please wait..."* ]]&&STmpresult=' in text:
+        raise AssertionError("TikTok STmpresult fallback bug was not fixed!")
+    if '[[ -z $tmpresult || $tmpresult == "curl"* ]]' not in text:
+        raise AssertionError("AmazonPV empty-response Failed fix missing!")
 
     # 4. Syntax check
     res = run_bash(bash_bin, ["-n", str(script_path)])
@@ -196,6 +202,70 @@ printf '%s' "$ipjson"
         print("[SKIP] jq not installed locally; save_json will be verified in Linux CI")
 
 
+def verify_mock_status_rules(text: str, bash_bin: str) -> None:
+    """Mock curl to verify unified China/Block/Failed status rules on IGAudio, Netflix, AmazonPV."""
+    prefix = build_sourceable_prefix(text)
+    driver = prefix + r"""
+YY="en"
+set_language
+show_progress_bar(){ :; }
+kill_progress_bar(){ :; }
+Check_DNS_1(){ echo 1; }
+Check_DNS_2(){ echo 1; }
+Check_DNS_3(){ echo 1; }
+
+# 1. IGAudio muted in CN -> China + red [CN]
+curl(){ printf '{"PolarisSiteData",[],{"country_code":"CN"},"music_consumption_info":{"should_mute_audio":true}}\n200\nhttps://www.instagram.com/p/DgYNo9lBlfi/'; }
+MediaUnlockTest_InstagramAudio 4
+printf 'IG_CN=%s|%s|%s\n' "$(clean_ansi "${instagram_audio[ustatus]}")" "$(clean_ansi "${instagram_audio[uregion]}")" "$([[ "${instagram_audio[uregion]}" == *"$Font_Red[CN]"* ]] && echo RED || echo NORED)"
+
+# 2. IGAudio muted in RU -> Block + [RU]
+curl(){ printf '{"PolarisSiteData",[],{"country_code":"RU"},"music_consumption_info":{"should_mute_audio":true}}\n200\nhttps://www.instagram.com/p/DgYNo9lBlfi/'; }
+MediaUnlockTest_InstagramAudio 4
+printf 'IG_RU=%s|%s\n' "$(clean_ansi "${instagram_audio[ustatus]}")" "$(clean_ansi "${instagram_audio[uregion]}")"
+
+# 3. Netflix both 403 -> Block (not Failed!)
+curl(){ printf 'Forbidden\n403'; }
+MediaUnlockTest_Netflix 4
+printf 'NF_403=%s\n' "$(clean_ansi "${netflix[ustatus]}")"
+
+# 4. Netflix 1st 404 + 2nd 200 with region only on 2nd -> Yes|[JP]
+curl(){
+  if [[ "$*" == *"81280792"* ]]; then printf 'Oh no!\n404'
+  else printf '{"id":"JP","countryName":"Japan"}\n200'
+  fi
+}
+MediaUnlockTest_Netflix 4
+printf 'NF_MIX=%s|%s\n' "$(clean_ansi "${netflix[ustatus]}")" "$(clean_ansi "${netflix[uregion]}")"
+
+# 5. Netflix both 404 -> NF.Only|[US]
+curl(){ printf '{"id":"US","countryName":"United States"} Oh no!\n404'; }
+MediaUnlockTest_Netflix 4
+printf 'NF_404=%s|%s\n' "$(clean_ansi "${netflix[ustatus]}")" "$(clean_ansi "${netflix[uregion]}")"
+
+# 6. AmazonPV empty output (IPv6 / network drop) -> Failed (not Block!)
+curl(){ :; }
+MediaUnlockTest_PrimeVideo_Region 6
+printf 'AMZ_EMPTY=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+"""
+    res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
+    if res.returncode != 0:
+        raise AssertionError(f"Mock rule test failed:\n{res.stderr.decode('utf-8', 'replace')}")
+    got = dict(line.split("=", 1) for line in res.stdout.decode("utf-8").splitlines() if "=" in line)
+    expected = {
+        "IG_CN": "China|[CN]|RED",
+        "IG_RU": "Block|[RU]",
+        "NF_403": "Block",
+        "NF_MIX": "Yes|[JP]",
+        "NF_404": "NF.Only|[US]",
+        "AMZ_EMPTY": "Failed",
+    }
+    for k, exp in expected.items():
+        if got.get(k) != exp:
+            raise AssertionError(f"Mock test {k} mismatch: expected {exp!r}, got {got.get(k)!r}")
+    print("[PASS] Mock status rule tests (IGAudio CN/RU, Netflix 403/404/mix, AmazonPV empty->Failed)")
+
+
 def verify_live_functions(text: str, bash_bin: str) -> None:
     prefix = build_sourceable_prefix(text)
     driver = prefix + """
@@ -260,6 +330,7 @@ def main() -> int:
     bash_bin = find_bash()
     text = verify_static(args.script, bash_bin)
     verify_layout_and_json(text, bash_bin)
+    verify_mock_status_rules(text, bash_bin)
     if args.live:
         verify_live_functions(text, bash_bin)
     print("All IPQuality verifications passed!")
