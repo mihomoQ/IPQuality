@@ -41,7 +41,7 @@ bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) 
 - **新增 3 项解锁检测**：
   - **IGAudio**：Instagram 版权音乐解锁检测（免硬编码 Cookie 与旧接口限流）。
   - **Meta**：Facebook / Meta 系识别国家检测（三级官方页面兜底）。
-  - **Spotify**：Spotify 注册解锁与代理风控检测。
+  - **Spotify**：Spotify 地区归属、服务开放与送中检测（采用 `validate=1` 接口，避免旧注册接口 `320` 误报）。
 - **状态口径统一与送中标红**：YouTube / Meta / IGAudio / Spotify 识别为 `CN` 导致不可用时统一标为 `中国` + 红色 `[CN]`，同时保证 JSON 导出纯净无 ANSI 残留。
 - **5×2 双栏紧凑排版**：第 5 板块重排为 5 行 71/72 列镜像双栏布局，兼顾终端与截图美观。
 - **自动同步上游提交**：通过 GitHub Actions 每 6 小时自动同步 `xykt/IPQuality` 新提交，遇冲突时自动无损重打补丁并执行实网验证。

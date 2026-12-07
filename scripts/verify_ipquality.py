@@ -100,6 +100,8 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("TikTok STmpresult fallback bug was not fixed!")
     if '[[ -z $tmpresult || $tmpresult == "curl"* ]]' not in text:
         raise AssertionError("AmazonPV empty-response Failed fix missing!")
+    if 'signup/public/v1/account?validate=1' not in text:
+        raise AssertionError("Spotify validate=1 GET endpoint missing!")
 
     # 4. Syntax check
     res = run_bash(bash_bin, ["-n", str(script_path)])
@@ -261,6 +263,31 @@ printf 'NF_404=%s|%s\n' "$(clean_ansi "${netflix[ustatus]}")" "$(clean_ansi "${n
 curl(){ :; }
 MediaUnlockTest_PrimeVideo_Region 6
 printf 'AMZ_EMPTY=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+
+# 7. Spotify validate=1 US launched -> Yes|[US]|Native
+curl(){ printf '{"status":1,"country":"US","is_country_launched":true,"allowed_calling_codes":[{"country_code":"AE"}]}\n200'; }
+MediaUnlockTest_Spotify 4
+printf 'SP_US=%s|%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi "${spotify[uregion]}")" "$(clean_ansi "${spotify[utype]}")"
+
+# 8. Spotify validate=1 CN unlaunched -> China|[CN]|RED
+curl(){ printf '{"status":1,"country":"CN","is_country_launched":false}\n200'; }
+MediaUnlockTest_Spotify 4
+printf 'SP_CN=%s|%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi "${spotify[uregion]}")" "$([[ "${spotify[uregion]}" == *"$Font_Red[CN]"* ]] && echo RED || echo NORED)"
+
+# 9. Spotify validate=1 RU unlaunched -> Block|[RU]
+curl(){ printf '{"status":1,"country":"RU","is_country_launched":false}\n200'; }
+MediaUnlockTest_Spotify 4
+printf 'SP_RU=%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi "${spotify[uregion]}")"
+
+# 10. Spotify HTTP 403 -> Block
+curl(){ printf 'Forbidden\n403'; }
+MediaUnlockTest_Spotify 4
+printf 'SP_403=%s\n' "$(clean_ansi "${spotify[ustatus]}")"
+
+# 11. Spotify network drop -> Failed
+curl(){ printf '\n000'; }
+MediaUnlockTest_Spotify 4
+printf 'SP_ERR=%s\n' "$(clean_ansi "${spotify[ustatus]}")"
 """
     res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
     if res.returncode != 0:
@@ -273,11 +300,16 @@ printf 'AMZ_EMPTY=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
         "NF_MIX": "Yes|[JP]",
         "NF_404": "NF.Only|[US]",
         "AMZ_EMPTY": "Failed",
+        "SP_US": "Yes|[US]|Native",
+        "SP_CN": "China|[CN]|RED",
+        "SP_RU": "Block|[RU]",
+        "SP_403": "Block",
+        "SP_ERR": "Failed",
     }
     for k, exp in expected.items():
         if got.get(k) != exp:
             raise AssertionError(f"Mock test {k} mismatch: expected {exp!r}, got {got.get(k)!r}")
-    print("[PASS] Mock status rule tests (IGAudio CN/RU, Netflix 403/404/mix, AmazonPV empty->Failed)")
+    print("[PASS] Mock status rule tests (IGAudio CN/RU, Netflix 403/404/mix, AmazonPV empty->Failed, Spotify US/CN/RU/403/err)")
 
 
 def verify_live_functions(text: str, bash_bin: str) -> None:
@@ -331,6 +363,8 @@ printf 'SPOTIFY=%s|%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi 
     sp_r = results.get("SPOTIFY", [])
     if not sp_r or sp_r[0] not in ("Yes", "Block", "China"):
         raise AssertionError(f"Live Spotify check unexpected result: {sp_r}")
+    if sp_r[0] == "Yes" and not re.match(r"^\[[A-Z]{2}\]$", sp_r[1]):
+        raise AssertionError(f"Live Spotify check missing 2-letter region: {sp_r}")
 
     print("[PASS] Live function probe checks completed")
 

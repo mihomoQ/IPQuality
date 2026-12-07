@@ -8,7 +8,7 @@
 4. Add MediaUnlockTest_InstagramAudio (licensed music should_mute_audio + region + GraphQL fallback,
    unified CN status when muted in CN)
 5. Add MediaUnlockTest_Meta (Facebook/Meta GeoIP country with CN/送中 red highlight)
-6. Add MediaUnlockTest_Spotify (Spotify registration check via spclient signup API)
+6. Add MediaUnlockTest_Spotify (Spotify availability & region check via spclient validate GET API)
 7. Render [CN] in red while sanitizing ANSI before stripping brackets in save_json()
 8. Optimize show_media() into a slim 5x2 dual-column layout (5 rows, 71/72 cols, centered divider)
 """
@@ -324,7 +324,7 @@ local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 "spotify.com")
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
 local resp http_code body status_code region is_launched
-resp=$(curl $CurlARG -$1 -s --max-time 10 -X POST "https://spclient.wg.spotify.com/signup/public/v1/account" -H "Accept-Language: en" -H "Cache-Control: no-cache" --user-agent "$UA_Browser" -d "birth_day=11&birth_month=11&birth_year=2000&collect_personal_info=undefined&creation_flow=&creation_point=https%3A%2F%2Fwww.spotify.com%2Fhk-en%2F&displayname=TestUser&gender=male&iagree=1&key=a1e486e2729f46d6bb368d6b2bcda326&platform=www&referrer=&send-email=0&thirdpartyemail=0&identifier_token=AgE6YTvEzkReHNfJpO114514" --write-out '\n%{http_code}' 2>/dev/null)
+resp=$(curl $CurlARG -$1 -sL --max-time 10 "https://spclient.wg.spotify.com/signup/public/v1/account?validate=1" -H "Accept-Language: en" -H "Cache-Control: no-cache" --user-agent "$UA_Browser" --write-out '\n%{http_code}' 2>/dev/null)
 http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
 body=$(printf '%s' "$resp"|sed '$d')
 if [ -z "$http_code" ]||[ "$http_code" = "000" ];then
@@ -333,21 +333,15 @@ spotify[uregion]="${smedia[nodata]}"
 spotify[utype]="${smedia[nodata]}"
 return
 fi
-if [ "$http_code" = "403" ];then
+if [ "$http_code" = "403" ]||[ "$http_code" = "451" ];then
 spotify[ustatus]="${smedia[no]}"
 spotify[uregion]="${smedia[nodata]}"
 spotify[utype]="${smedia[nodata]}"
 return
 fi
-if ! printf '%s' "$body"|jq . >/dev/null 2>&1;then
-spotify[ustatus]="${smedia[bad]}"
-spotify[uregion]="${smedia[nodata]}"
-spotify[utype]="${smedia[nodata]}"
-return
-fi
-status_code=$(printf '%s' "$body"|jq -r '.status // empty')
-region=$(printf '%s' "$body"|jq -r '.country // empty')
-is_launched=$(printf '%s' "$body"|jq -r 'if has("is_country_launched") then (.is_country_launched|tostring) else empty end')
+status_code=$(grep -oE '"status"[[:space:]]*:[[:space:]]*[0-9]+' <<<"$body"|head -n 1|grep -oE '[0-9]+')
+region=$(grep -oE '"country"[[:space:]]*:[[:space:]]*"[A-Za-z]{2}"' <<<"$body"|head -n 1|sed -E 's/.*"([A-Za-z]{2})"/\1/')
+is_launched=$(grep -oE '"is_country_launched"[[:space:]]*:[[:space:]]*(true|false)' <<<"$body"|head -n 1|grep -oE '(true|false)')
 region="${region^^}"
 if [ "$status_code" = "320" ]||[ "$status_code" = "120" ];then
 spotify[ustatus]="${smedia[no]}"
@@ -365,7 +359,7 @@ else
 spotify[uregion]="${smedia[nodata]}"
 fi
 spotify[utype]="${smedia[nodata]}"
-elif [ "$status_code" = "311" ]&&[ "$is_launched" = "true" ]&&[[ "$region" =~ ^[A-Z]{2}$ ]];then
+elif [ "$is_launched" = "true" ]&&[[ "$region" =~ ^[A-Z]{2}$ ]];then
 spotify[ustatus]="${smedia[yes]}"
 spotify[uregion]="  [$region]   "
 spotify[utype]="$resultunlocktype"
