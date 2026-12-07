@@ -126,7 +126,7 @@ show_media
                     f"show_media ({lang}) line {lineno} exceeds 72 columns (width={w}): {ANSI_RE.sub('', line)!r}"
                 )
         plain = "\n".join(ANSI_RE.sub("", l) for l in lines)
-        for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "ChatGPT", "Reddit", "InstagramAudio", "Meta"):
+        for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "ChatGPT", "Reddit", "IGAudio", "Meta"):
             if token not in plain:
                 raise AssertionError(f"Missing service {token} in show_media ({lang})")
         print(f"[PASS] Layout check ({lang}, max width={max(display_width(l) for l in lines)}/72):")

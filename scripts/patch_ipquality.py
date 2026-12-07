@@ -80,9 +80,9 @@ reddit[utype]="${smedia[nodata]}"
 esac
 }
 function MediaUnlockTest_InstagramAudio(){
-local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}InstagramAudio $Font_Suffix"
+local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}IGAudio $Font_Suffix"
 ((ibar_step+=3))
-show_progress_bar "$temp_info" $((40-15-${sinfo[lmedia]}))&
+show_progress_bar "$temp_info" $((40-8-${sinfo[lmedia]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 instagram_audio=()
@@ -230,15 +230,15 @@ fi
 
 NEW_SHOW_MEDIA = r"""show_media(){
 echo -ne "\r${smedia[title]}\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok       Disney+      Netflix      Youtube      AmazonPV $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok       Disney+      Netflix      Youtube     AmazonPV $Font_Suffix\n"
 echo -ne "\r$Font_Cyan${smedia[status]}${tiktok[ustatus]}    ${disney[ustatus]}    ${netflix[ustatus]}    ${youtube[ustatus]}    ${amazon[ustatus]}$Font_Suffix\n"
 echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${tiktok[uregion]}    ${disney[uregion]}    ${netflix[uregion]}    ${youtube[uregion]}    ${amazon[uregion]}$Font_Suffix\n"
 echo -ne "\r$Font_Cyan${smedia[type]}${tiktok[utype]}    ${disney[utype]}    ${netflix[utype]}    ${youtube[utype]}    ${amazon[utype]}$Font_Suffix\n"
 echo -ne "\r\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I  ChatGPT        Reddit       InstagramAudio      Meta    $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[status]}  ${chatgpt[ustatus]}     ${reddit[ustatus]}        ${instagram_audio[ustatus]}      ${meta[ustatus]}   $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green  ${chatgpt[uregion]}     ${reddit[uregion]}        ${instagram_audio[uregion]}      ${meta[uregion]}   $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[type]}  ${chatgpt[utype]}     ${reddit[utype]}        ${instagram_audio[utype]}      ${meta[utype]}   $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I ChatGPT      Reddit       IGAudio       Meta   $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}${chatgpt[ustatus]}    ${reddit[ustatus]}    ${instagram_audio[ustatus]}    ${meta[ustatus]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${chatgpt[uregion]}    ${reddit[uregion]}    ${instagram_audio[uregion]}    ${meta[uregion]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}${chatgpt[utype]}    ${reddit[utype]}    ${instagram_audio[utype]}    ${meta[utype]}$Font_Suffix\n"
 }"""
 
 NEW_SHOW_AD = """show_ad(){
