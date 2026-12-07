@@ -73,7 +73,18 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
     if re.search(r"^[ \t]*show_ad[ \t]*;?[ \t]*$", text, re.MULTILINE):
         raise AssertionError("Found active standalone show_ad call in ip.sh")
 
-    # 3. Required functions & bug-fix assertions present
+    # 3. Required functions, header metadata & bug-fix assertions present
+    if 'shead[git]="https://github.com/mihomoQ/IPQuality"' not in text:
+        raise AssertionError("shead[git] was not updated to https://github.com/mihomoQ/IPQuality")
+    if 'shead[git]="https://github.com/xykt/IPQuality"' in text:
+        raise AssertionError("Upstream xykt/IPQuality shead[git] still present!")
+    if 'script_version="v2026-12-07"' not in text:
+        # Allow future upstream dates > v2026-12-07
+        m_ver = re.search(r'^script_version="(v\d{4}-\d{2}-\d{2})"$', text, re.MULTILINE)
+        if not m_ver or m_ver.group(1) < "v2026-12-07":
+            raise AssertionError(f"script_version too old or missing: {m_ver.group(1) if m_ver else None}")
+    if 'shead[bash]=""' not in text:
+        raise AssertionError("shead[bash] was not cleared")
     for fn in (
         "MediaUnlockTest_Netflix",
         "MediaUnlockTest_PrimeVideo_Region",
@@ -114,6 +125,8 @@ def verify_layout_and_json(text: str, bash_bin: str) -> None:
         driver = prefix + f"""
 YY="{lang}"
 set_language
+IP="68.77.1.1"
+IPhide="68.77.*.*"
 tiktok=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 disney=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 netflix=([ustatus]="${{smedia[org]}}" [uregion]="  [US]   " [utype]="${{smedia[dns]}}")
@@ -121,9 +134,10 @@ youtube=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[n
 amazon=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 chatgpt=([ustatus]="${{smedia[web]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 reddit=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
-instagram_audio=([ustatus]="${{smedia[no]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
+instagram_audio=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
 meta=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
 spotify=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+show_head
 show_media
 """
         res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))

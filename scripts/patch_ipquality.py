@@ -20,6 +20,9 @@ import re
 import sys
 from pathlib import Path
 
+PATCH_VERSION = "v2026-12-07"
+FORK_GIT_URL = "https://github.com/mihomoQ/IPQuality"
+
 NEW_DECLARATIONS = """declare -A instagram_audio
 declare -A meta
 declare -A spotify"""
@@ -485,6 +488,43 @@ def patch_content(source: str) -> str:
         text,
         flags=re.MULTILINE,
     )
+
+    # 0. Update script_version (never downgrade if upstream releases a newer date), GitHub URL, and hide noisy bash line in show_head
+    def _bump_ver(m: re.Match[str]) -> str:
+        up_ver = m.group(1)
+        chosen = up_ver if up_ver > PATCH_VERSION else PATCH_VERSION
+        return f'script_version="{chosen}"'
+
+    text, ver_cnt = re.subn(
+        r'^script_version="(v\d{4}-\d{2}-\d{2})"$',
+        _bump_ver,
+        text,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if ver_cnt != 1:
+        raise RuntimeError("Could not find script_version=\"vYYYY-MM-DD\" in ip.sh")
+
+    text = text.replace(
+        'shead[git]="https://github.com/xykt/IPQuality"',
+        f'shead[git]="{FORK_GIT_URL}"',
+    )
+    text = re.sub(
+        r'^shead\[bash\]=".*"$',
+        'shead[bash]=""',
+        text,
+        flags=re.MULTILINE,
+    )
+    if 'if [[ -n ${shead[bash]} ]];then\n' not in text:
+        text = text.replace(
+            'calc_padding "${shead[bash]}" 72\n'
+            'echo -ne "\\r$PADDING${shead[bash]}\\n"\n',
+            'if [[ -n ${shead[bash]} ]];then\n'
+            'calc_padding "${shead[bash]}" 72\n'
+            'echo -ne "\\r$PADDING${shead[bash]}\\n"\n'
+            'fi\n',
+            1,
+        )
 
     # 1. Insert associative array declarations right after declare -A chatgpt
     if "declare -A chatgpt\n" not in text:

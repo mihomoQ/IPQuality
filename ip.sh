@@ -1,5 +1,5 @@
 #!/bin/bash
-script_version="v2026-11-27"
+script_version="v2026-12-07"
 check_bash(){
 if ((BASH_VERSINFO[0]<4));then
 echo "ERROR: Bash version is lower than 4.0!"
@@ -148,8 +148,8 @@ sinfo[ldnsbl]=28
 shead[title]="IP QUALITY CHECK REPORT: "
 shead[title_lite]="IP QUALITY CHECK REPORT(LITE): "
 shead[ver]="Version: $script_version"
-shead[bash]="bash <(curl -sL https://Check.Place) -EI"
-shead[git]="https://github.com/xykt/IPQuality"
+shead[bash]=""
+shead[git]="https://github.com/mihomoQ/IPQuality"
 shead[time_raw]=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
 shead[time]="Report Time: ${shead[time_raw]}"
 shead[ltitle]=25
@@ -273,8 +273,8 @@ sinfo[ldnsbl]=21
 shead[title]="IP质量体检报告："
 shead[title_lite]="IP质量体检报告(Lite)："
 shead[ver]="脚本版本：$script_version"
-shead[bash]="bash <(curl -sL https://Check.Place) -I"
-shead[git]="https://github.com/xykt/IPQuality"
+shead[bash]=""
+shead[git]="https://github.com/mihomoQ/IPQuality"
 shead[time_raw]=$(TZ="Asia/Shanghai" date +"%Y-%m-%d %H:%M:%S CST")
 shead[time]="报告时间：${shead[time_raw]}"
 shead[ltitle]=16
@@ -2080,8 +2080,10 @@ fi
 fi
 calc_padding "${shead[git]}" 72
 echo -ne "\r$PADDING$Font_U${shead[git]}$Font_Suffix\n"
+if [[ -n ${shead[bash]} ]];then
 calc_padding "${shead[bash]}" 72
 echo -ne "\r$PADDING${shead[bash]}\n"
+fi
 echo -ne "\r${shead[ptime]}${shead[time]}  ${shead[ver]}\n"
 echo -ne "\r$(printf '%72s'|tr ' ' '#')\n"
 }
