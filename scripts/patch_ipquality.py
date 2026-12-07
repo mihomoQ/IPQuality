@@ -299,16 +299,42 @@ spotify[utype]="${smedia[nodata]}"
 fi
 }"""
 
-NEW_SHOW_MEDIA = r"""show_media(){
+NEW_SHOW_MEDIA = r"""_fmt_media_reg(){
+local raw="$1"
+local plain
+plain=$(clean_ansi "$raw")
+if [ -z "$plain" ];then
+printf '    '
+elif [ "$plain" = "[CN]" ];then
+printf '%b' "${Font_Red}[CN]${Font_Suffix}"
+else
+printf '%b%-4s%b' "$Font_Green" "$plain" "$Font_Suffix"
+fi
+}
+_fmt_media_type(){
+local raw="$1"
+local plain
+plain=$(clean_ansi "$raw")
+case "$plain" in
+"原生")printf '%b原生%b  ' "$Font_Green" "$Font_Suffix" ;;
+"DNS")printf '%bDNS%b   ' "$Font_Yellow" "$Font_Suffix" ;;
+"Native")printf '%bNative%b' "$Font_Green" "$Font_Suffix" ;;
+"ViaDNS")printf '%bViaDNS%b' "$Font_Yellow" "$Font_Suffix" ;;
+*)printf '      ' ;;
+esac
+}
+_fmt_media_row(){
+local lname="$1" lstat="$2" lreg="$3" ltype="$4"
+local rname="$5" rstat="$6" rreg="$7" rtype="$8"
+echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-9s' "$lname")${Font_Suffix}${lstat} $(_fmt_media_reg "$lreg")  $(_fmt_media_type "$ltype")    ${Font_D}|${Font_Suffix}    ${Font_Cyan}${Font_I}$(printf '%-9s' "$rname")${Font_Suffix}${rstat} $(_fmt_media_reg "$rreg")  $(_fmt_media_type "$rtype")${Font_Suffix}\n"
+}
+show_media(){
 echo -ne "\r${smedia[title]}\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I     TikTok      Disney+     Netflix     Youtube    AmazonPV $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[status]}    ${tiktok[ustatus]}   ${disney[ustatus]}   ${netflix[ustatus]}   ${youtube[ustatus]}   ${amazon[ustatus]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green    ${tiktok[uregion]}   ${disney[uregion]}   ${netflix[uregion]}   ${youtube[uregion]}   ${amazon[uregion]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[type]}    ${tiktok[utype]}   ${disney[utype]}   ${netflix[utype]}   ${youtube[utype]}   ${amazon[utype]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I     ChatGPT     Reddit      IGAudio      Meta       Spotify $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[status]}    ${chatgpt[ustatus]}   ${reddit[ustatus]}   ${instagram_audio[ustatus]}   ${meta[ustatus]}   ${spotify[ustatus]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green    ${chatgpt[uregion]}   ${reddit[uregion]}   ${instagram_audio[uregion]}   ${meta[uregion]}   ${spotify[uregion]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[type]}    ${chatgpt[utype]}   ${reddit[utype]}   ${instagram_audio[utype]}   ${meta[utype]}   ${spotify[utype]}$Font_Suffix\n"
+_fmt_media_row "TikTok"   "${tiktok[ustatus]}"  "${tiktok[uregion]}"  "${tiktok[utype]}"  "ChatGPT" "${chatgpt[ustatus]}"         "${chatgpt[uregion]}"         "${chatgpt[utype]}"
+_fmt_media_row "Disney+"  "${disney[ustatus]}"  "${disney[uregion]}"  "${disney[utype]}"  "Reddit"  "${reddit[ustatus]}"          "${reddit[uregion]}"          "${reddit[utype]}"
+_fmt_media_row "Netflix"  "${netflix[ustatus]}" "${netflix[uregion]}" "${netflix[utype]}" "IGAudio" "${instagram_audio[ustatus]}" "${instagram_audio[uregion]}" "${instagram_audio[utype]}"
+_fmt_media_row "Youtube"  "${youtube[ustatus]}" "${youtube[uregion]}" "${youtube[utype]}" "Meta"    "${meta[ustatus]}"            "${meta[uregion]}"            "${meta[utype]}"
+_fmt_media_row "AmazonPV" "${amazon[ustatus]}"  "${amazon[uregion]}"  "${amazon[utype]}"  "Spotify" "${spotify[ustatus]}"         "${spotify[uregion]}"         "${spotify[utype]}"
 }"""
 
 NEW_SHOW_AD = """show_ad(){
@@ -368,7 +394,14 @@ def patch_content(source: str) -> str:
     text = source.replace("\r\n", "\n").replace("\r", "\n")
 
     # Idempotency cleanup
-    for fn in ("MediaUnlockTest_InstagramAudio", "MediaUnlockTest_Meta", "MediaUnlockTest_Spotify"):
+    for fn in (
+        "MediaUnlockTest_InstagramAudio",
+        "MediaUnlockTest_Meta",
+        "MediaUnlockTest_Spotify",
+        "_fmt_media_reg",
+        "_fmt_media_type",
+        "_fmt_media_row",
+    ):
         text = remove_bash_function_if_present(text, fn)
     text = re.sub(r"^declare -A (?:instagram_audio|meta|spotify)\n", "", text, flags=re.MULTILINE)
     text = re.sub(r"^MediaUnlockTest_(?:InstagramAudio|Meta|Spotify) \$2\n", "", text, flags=re.MULTILINE)

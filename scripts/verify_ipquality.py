@@ -125,17 +125,23 @@ show_media
             raise AssertionError(f"show_media ({lang}) failed:\n{res.stderr.decode('utf-8', 'replace')}")
         out = res.stdout.decode("utf-8")
 
-        # Verify red ANSI escape wraps [CN] and restores green afterwards
-        if "\x1b[31m[CN]\x1b[32m" not in out:
+        # Verify red ANSI escape wraps [CN] and center divider '|' sits consistently at col 35
+        if "\x1b[31m[CN]\x1b[0m" not in out:
             raise AssertionError(f"Expected red [CN] ANSI sequence in show_media ({lang}) output")
 
         lines = [line.lstrip("\r") for line in out.splitlines()]
+        divider_cols = set()
         for lineno, line in enumerate(lines, start=1):
             w = display_width(line)
             if w > 72:
                 raise AssertionError(
                     f"show_media ({lang}) line {lineno} exceeds 72 columns (width={w}): {ANSI_RE.sub('', line)!r}"
                 )
+            plain_line = ANSI_RE.sub("", line)
+            if "|" in plain_line:
+                divider_cols.add(display_width(plain_line.split("|", 1)[0]))
+        if divider_cols != {35}:
+            raise AssertionError(f"Expected centered divider '|' at col 35 on all 5 rows ({lang}), got {divider_cols}")
         plain = "\n".join(ANSI_RE.sub("", l) for l in lines)
         for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "ChatGPT", "Reddit", "IGAudio", "Meta", "Spotify"):
             if token not in plain:
