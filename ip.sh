@@ -57,6 +57,7 @@ declare -A reddit
 declare -A chatgpt
 declare -A instagram_audio
 declare -A meta
+declare -A spotify
 declare IPV4
 declare IPV6
 declare IPV4check=1
@@ -1610,7 +1611,11 @@ reddit[utype]="${smedia[nodata]}"
 200)reddit[ustatus]="${smedia[yes]}"
 if [[ "$region" =~ ^[A-Za-z]{2}$ ]];then
 region="${region^^}"
+if [ "$region" = "CN" ];then
+reddit[uregion]="  $Font_Red[CN]$Font_Green   "
+else
 reddit[uregion]="  [$region]   "
+fi
 else
 reddit[uregion]="${smedia[nodata]}"
 fi
@@ -1686,7 +1691,9 @@ fi
 rm -f "$cj"
 fi
 local reg_cell="${smedia[nodata]}"
-if [[ "$region" =~ ^[A-Z]{2}$ ]];then
+if [ "$region" = "CN" ];then
+reg_cell="  $Font_Red[CN]$Font_Green   "
+elif [[ "$region" =~ ^[A-Z]{2}$ ]];then
 reg_cell="  [$region]   "
 fi
 if [ "$found" -eq 1 ];then
@@ -1753,7 +1760,7 @@ meta[uregion]="${smedia[nodata]}"
 meta[utype]="${smedia[nodata]}"
 elif [[ "$region" == "CN" ]];then
 meta[ustatus]="${smedia[cn]}"
-meta[uregion]="  [CN]   "
+meta[uregion]="  $Font_Red[CN]$Font_Green   "
 meta[utype]="${smedia[nodata]}"
 elif [[ "$region" =~ ^[A-Z]{2}$ ]];then
 meta[ustatus]="${smedia[yes]}"
@@ -1767,6 +1774,69 @@ else
 meta[ustatus]="${smedia[bad]}"
 meta[uregion]="${smedia[nodata]}"
 meta[utype]="${smedia[nodata]}"
+fi
+}
+function MediaUnlockTest_Spotify(){
+local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Spotify $Font_Suffix"
+((ibar_step+=3))
+show_progress_bar "$temp_info" $((40-8-${sinfo[lmedia]}))&
+bar_pid="$!"&&disown "$bar_pid"
+trap "kill_progress_bar" RETURN
+spotify=()
+local checkunlockurl="spclient.wg.spotify.com"
+local result1=$(Check_DNS_1 $checkunlockurl)
+local result3=$(Check_DNS_3 "spotify.com")
+local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
+local resp http_code body status_code region is_launched
+resp=$(curl $CurlARG -$1 -s --max-time 10 -X POST "https://spclient.wg.spotify.com/signup/public/v1/account" -H "Accept-Language: en" -H "Cache-Control: no-cache" --user-agent "$UA_Browser" -d "birth_day=11&birth_month=11&birth_year=2000&collect_personal_info=undefined&creation_flow=&creation_point=https%3A%2F%2Fwww.spotify.com%2Fhk-en%2F&displayname=TestUser&gender=male&iagree=1&key=a1e486e2729f46d6bb368d6b2bcda326&platform=www&referrer=&send-email=0&thirdpartyemail=0&identifier_token=AgE6YTvEzkReHNfJpO114514" --write-out '\n%{http_code}' 2>/dev/null)
+http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
+body=$(printf '%s' "$resp"|sed '$d')
+if [ -z "$http_code" ]||[ "$http_code" = "000" ];then
+spotify[ustatus]="${smedia[bad]}"
+spotify[uregion]="${smedia[nodata]}"
+spotify[utype]="${smedia[nodata]}"
+return
+fi
+if [ "$http_code" = "403" ];then
+spotify[ustatus]="${smedia[no]}"
+spotify[uregion]="${smedia[nodata]}"
+spotify[utype]="${smedia[nodata]}"
+return
+fi
+if ! printf '%s' "$body"|jq . >/dev/null 2>&1;then
+spotify[ustatus]="${smedia[bad]}"
+spotify[uregion]="${smedia[nodata]}"
+spotify[utype]="${smedia[nodata]}"
+return
+fi
+status_code=$(printf '%s' "$body"|jq -r '.status // empty')
+region=$(printf '%s' "$body"|jq -r '.country // empty')
+is_launched=$(printf '%s' "$body"|jq -r 'if has("is_country_launched") then (.is_country_launched|tostring) else empty end')
+region="${region^^}"
+if [ "$status_code" = "320" ]||[ "$status_code" = "120" ];then
+spotify[ustatus]="${smedia[no]}"
+spotify[uregion]="${smedia[nodata]}"
+spotify[utype]="${smedia[nodata]}"
+elif [ "$region" = "CN" ];then
+spotify[ustatus]="${smedia[cn]}"
+spotify[uregion]="  $Font_Red[CN]$Font_Green   "
+spotify[utype]="${smedia[nodata]}"
+elif [ "$is_launched" = "false" ];then
+spotify[ustatus]="${smedia[no]}"
+if [[ "$region" =~ ^[A-Z]{2}$ ]];then
+spotify[uregion]="  [$region]   "
+else
+spotify[uregion]="${smedia[nodata]}"
+fi
+spotify[utype]="${smedia[nodata]}"
+elif [ "$status_code" = "311" ]&&[ "$is_launched" = "true" ]&&[[ "$region" =~ ^[A-Z]{2}$ ]];then
+spotify[ustatus]="${smedia[yes]}"
+spotify[uregion]="  [$region]   "
+spotify[utype]="$resultunlocktype"
+else
+spotify[ustatus]="${smedia[bad]}"
+spotify[uregion]="${smedia[nodata]}"
+spotify[utype]="${smedia[nodata]}"
 fi
 }
 function OpenAITest(){
@@ -2272,15 +2342,14 @@ echo -ne "\r$Font_Cyan${sfactor[robot]}$Font_Suffix$tmp_factor\n"
 }
 show_media(){
 echo -ne "\r${smedia[title]}\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok       Disney+      Netflix      Youtube     AmazonPV $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[status]}${tiktok[ustatus]}    ${disney[ustatus]}    ${netflix[ustatus]}    ${youtube[ustatus]}    ${amazon[ustatus]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${tiktok[uregion]}    ${disney[uregion]}    ${netflix[uregion]}    ${youtube[uregion]}    ${amazon[uregion]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[type]}${tiktok[utype]}    ${disney[utype]}    ${netflix[utype]}    ${youtube[utype]}    ${amazon[utype]}$Font_Suffix\n"
-echo -ne "\r\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I ChatGPT      Reddit       IGAudio       Meta   $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[status]}${chatgpt[ustatus]}    ${reddit[ustatus]}    ${instagram_audio[ustatus]}    ${meta[ustatus]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${chatgpt[uregion]}    ${reddit[uregion]}    ${instagram_audio[uregion]}    ${meta[uregion]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[type]}${chatgpt[utype]}    ${reddit[utype]}    ${instagram_audio[utype]}    ${meta[utype]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I     TikTok      Disney+     Netflix     Youtube    AmazonPV $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}    ${tiktok[ustatus]}   ${disney[ustatus]}   ${netflix[ustatus]}   ${youtube[ustatus]}   ${amazon[ustatus]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green    ${tiktok[uregion]}   ${disney[uregion]}   ${netflix[uregion]}   ${youtube[uregion]}   ${amazon[uregion]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}    ${tiktok[utype]}   ${disney[utype]}   ${netflix[utype]}   ${youtube[utype]}   ${amazon[utype]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I     ChatGPT     Reddit      IGAudio      Meta       Spotify $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}    ${chatgpt[ustatus]}   ${reddit[ustatus]}   ${instagram_audio[ustatus]}   ${meta[ustatus]}   ${spotify[ustatus]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green    ${chatgpt[uregion]}   ${reddit[uregion]}   ${instagram_audio[uregion]}   ${meta[uregion]}   ${spotify[uregion]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}    ${chatgpt[utype]}   ${reddit[utype]}   ${instagram_audio[utype]}   ${meta[utype]}   ${spotify[utype]}$Font_Suffix\n"
 }
 show_mail(){
 echo -ne "\r${smail[title]}\n"
@@ -2583,15 +2652,17 @@ media_updates+=".Media |= . * { Reddit: { Status: \"$(clean_ansi "${reddit[ustat
 media_updates+=".Media |= . * { ChatGPT: { Status: \"$(clean_ansi "${chatgpt[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { InstagramAudio: { Status: \"$(clean_ansi "${instagram_audio[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { Meta: { Status: \"$(clean_ansi "${meta[ustatus]:-null}")\" } } | "
+media_updates+=".Media |= . * { Spotify: { Status: \"$(clean_ansi "${spotify[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { TikTok: { Region: \"$(clean_ansi "${tiktok[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { DisneyPlus: { Region: \"$(clean_ansi "${disney[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { Netflix: { Region: \"$(clean_ansi "${netflix[uregion]//[][]/}")\" } } | "
-media_updates+=".Media |= . * { Youtube: { Region: \"$(clean_ansi "${youtube[uregion]//[][]/}")\" } } | "
+media_updates+=".Media |= . * { Youtube: { Region: \"$(clean_ansi "${youtube[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { AmazonPrimeVideo: { Region: \"$(clean_ansi "${amazon[uregion]//[][]/}")\" } } | "
-media_updates+=".Media |= . * { Reddit: { Region: \"$(clean_ansi "${reddit[uregion]//[][]/}")\" } } | "
+media_updates+=".Media |= . * { Reddit: { Region: \"$(clean_ansi "${reddit[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { ChatGPT: { Region: \"$(clean_ansi "${chatgpt[uregion]//[][]/}")\" } } | "
-media_updates+=".Media |= . * { InstagramAudio: { Region: \"$(clean_ansi "${instagram_audio[uregion]//[][]/}")\" } } | "
-media_updates+=".Media |= . * { Meta: { Region: \"$(clean_ansi "${meta[uregion]//[][]/}")\" } } | "
+media_updates+=".Media |= . * { InstagramAudio: { Region: \"$(clean_ansi "${instagram_audio[uregion]}"|tr -d '[]')\" } } | "
+media_updates+=".Media |= . * { Meta: { Region: \"$(clean_ansi "${meta[uregion]}"|tr -d '[]')\" } } | "
+media_updates+=".Media |= . * { Spotify: { Region: \"$(clean_ansi "${spotify[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { TikTok: { Type: \"$(clean_ansi "${tiktok[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { DisneyPlus: { Type: \"$(clean_ansi "${disney[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { Netflix: { Type: \"$(clean_ansi "${netflix[utype]:-null}")\" } } | "
@@ -2601,6 +2672,7 @@ media_updates+=".Media |= . * { Reddit: { Type: \"$(clean_ansi "${reddit[utype]:
 media_updates+=".Media |= . * { ChatGPT: { Type: \"$(clean_ansi "${chatgpt[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { InstagramAudio: { Type: \"$(clean_ansi "${instagram_audio[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { Meta: { Type: \"$(clean_ansi "${meta[utype]:-null}")\" } } | "
+media_updates+=".Media |= . * { Spotify: { Type: \"$(clean_ansi "${spotify[utype]:-null}")\" } } | "
 if [[ ${smail[local]} -eq 1 ]];then
 mail_updates+=".Mail |= . + { Port25: true } | "
 for service in "${services[@]}";do
@@ -2660,6 +2732,7 @@ MediaUnlockTest_PrimeVideo_Region $2
 MediaUnlockTest_Reddit $2
 MediaUnlockTest_InstagramAudio $2
 MediaUnlockTest_Meta $2
+MediaUnlockTest_Spotify $2
 OpenAITest $2
 check_mail
 [[ $2 -eq 4 ]]&&check_dnsbl "$IP" 50

@@ -3,9 +3,12 @@
 1. Remove all sponsor ads (disable show_ad, no ad*.ans / sponsor.ans fetches)
 2. Fix MediaUnlockTest_Reddit (TLS 1.3 + HTTP/2, clean headers, IPv6 CNAME fix, 200-block guard)
 3. Add MediaUnlockTest_InstagramAudio (licensed music should_mute_audio + region + GraphQL fallback)
-4. Add MediaUnlockTest_Meta (Facebook/Meta GeoIP country with CN/送中 detection)
-5. Optimize show_media() into a crisp 5+4 two-row layout strictly within 72 columns
-6. Include InstagramAudio and Meta in JSON output (save_json)
+4. Add MediaUnlockTest_Meta (Facebook/Meta GeoIP country with CN/送中 red highlight)
+5. Add MediaUnlockTest_Spotify (Spotify registration check via spclient signup API)
+6. Render [CN] in red ($Font_Red[CN]$Font_Green) whenever a service is geolocated to CN,
+   while sanitizing ANSI before stripping brackets in save_json()
+7. Optimize show_media() into a crisp 5+5 two-row grid (70/72 cols) vertically aligned
+   on the exact same 12-col rails as Section 2 (show_type)
 """
 
 from __future__ import annotations
@@ -15,12 +18,11 @@ import re
 import sys
 from pathlib import Path
 
-PATCH_MARKER = "# >>> IPQ_CUSTOM_PATCH"
-
 NEW_DECLARATIONS = """declare -A instagram_audio
-declare -A meta"""
+declare -A meta
+declare -A spotify"""
 
-NEW_REDDIT_AND_META_FUNCS = r"""function MediaUnlockTest_Reddit(){
+NEW_MEDIA_FUNCS = r"""function MediaUnlockTest_Reddit(){
 local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Reddit $Font_Suffix"
 ((ibar_step+=3))
 show_progress_bar "$temp_info" $((40-7-${sinfo[lmedia]}))&
@@ -68,7 +70,11 @@ reddit[utype]="${smedia[nodata]}"
 200)reddit[ustatus]="${smedia[yes]}"
 if [[ "$region" =~ ^[A-Za-z]{2}$ ]];then
 region="${region^^}"
+if [ "$region" = "CN" ];then
+reddit[uregion]="  $Font_Red[CN]$Font_Green   "
+else
 reddit[uregion]="  [$region]   "
+fi
 else
 reddit[uregion]="${smedia[nodata]}"
 fi
@@ -144,7 +150,9 @@ fi
 rm -f "$cj"
 fi
 local reg_cell="${smedia[nodata]}"
-if [[ "$region" =~ ^[A-Z]{2}$ ]];then
+if [ "$region" = "CN" ];then
+reg_cell="  $Font_Red[CN]$Font_Green   "
+elif [[ "$region" =~ ^[A-Z]{2}$ ]];then
 reg_cell="  [$region]   "
 fi
 if [ "$found" -eq 1 ];then
@@ -211,7 +219,7 @@ meta[uregion]="${smedia[nodata]}"
 meta[utype]="${smedia[nodata]}"
 elif [[ "$region" == "CN" ]];then
 meta[ustatus]="${smedia[cn]}"
-meta[uregion]="  [CN]   "
+meta[uregion]="  $Font_Red[CN]$Font_Green   "
 meta[utype]="${smedia[nodata]}"
 elif [[ "$region" =~ ^[A-Z]{2}$ ]];then
 meta[ustatus]="${smedia[yes]}"
@@ -226,19 +234,81 @@ meta[ustatus]="${smedia[bad]}"
 meta[uregion]="${smedia[nodata]}"
 meta[utype]="${smedia[nodata]}"
 fi
+}
+function MediaUnlockTest_Spotify(){
+local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Spotify $Font_Suffix"
+((ibar_step+=3))
+show_progress_bar "$temp_info" $((40-8-${sinfo[lmedia]}))&
+bar_pid="$!"&&disown "$bar_pid"
+trap "kill_progress_bar" RETURN
+spotify=()
+local checkunlockurl="spclient.wg.spotify.com"
+local result1=$(Check_DNS_1 $checkunlockurl)
+local result3=$(Check_DNS_3 "spotify.com")
+local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
+local resp http_code body status_code region is_launched
+resp=$(curl $CurlARG -$1 -s --max-time 10 -X POST "https://spclient.wg.spotify.com/signup/public/v1/account" -H "Accept-Language: en" -H "Cache-Control: no-cache" --user-agent "$UA_Browser" -d "birth_day=11&birth_month=11&birth_year=2000&collect_personal_info=undefined&creation_flow=&creation_point=https%3A%2F%2Fwww.spotify.com%2Fhk-en%2F&displayname=TestUser&gender=male&iagree=1&key=a1e486e2729f46d6bb368d6b2bcda326&platform=www&referrer=&send-email=0&thirdpartyemail=0&identifier_token=AgE6YTvEzkReHNfJpO114514" --write-out '\n%{http_code}' 2>/dev/null)
+http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
+body=$(printf '%s' "$resp"|sed '$d')
+if [ -z "$http_code" ]||[ "$http_code" = "000" ];then
+spotify[ustatus]="${smedia[bad]}"
+spotify[uregion]="${smedia[nodata]}"
+spotify[utype]="${smedia[nodata]}"
+return
+fi
+if [ "$http_code" = "403" ];then
+spotify[ustatus]="${smedia[no]}"
+spotify[uregion]="${smedia[nodata]}"
+spotify[utype]="${smedia[nodata]}"
+return
+fi
+if ! printf '%s' "$body"|jq . >/dev/null 2>&1;then
+spotify[ustatus]="${smedia[bad]}"
+spotify[uregion]="${smedia[nodata]}"
+spotify[utype]="${smedia[nodata]}"
+return
+fi
+status_code=$(printf '%s' "$body"|jq -r '.status // empty')
+region=$(printf '%s' "$body"|jq -r '.country // empty')
+is_launched=$(printf '%s' "$body"|jq -r 'if has("is_country_launched") then (.is_country_launched|tostring) else empty end')
+region="${region^^}"
+if [ "$status_code" = "320" ]||[ "$status_code" = "120" ];then
+spotify[ustatus]="${smedia[no]}"
+spotify[uregion]="${smedia[nodata]}"
+spotify[utype]="${smedia[nodata]}"
+elif [ "$region" = "CN" ];then
+spotify[ustatus]="${smedia[cn]}"
+spotify[uregion]="  $Font_Red[CN]$Font_Green   "
+spotify[utype]="${smedia[nodata]}"
+elif [ "$is_launched" = "false" ];then
+spotify[ustatus]="${smedia[no]}"
+if [[ "$region" =~ ^[A-Z]{2}$ ]];then
+spotify[uregion]="  [$region]   "
+else
+spotify[uregion]="${smedia[nodata]}"
+fi
+spotify[utype]="${smedia[nodata]}"
+elif [ "$status_code" = "311" ]&&[ "$is_launched" = "true" ]&&[[ "$region" =~ ^[A-Z]{2}$ ]];then
+spotify[ustatus]="${smedia[yes]}"
+spotify[uregion]="  [$region]   "
+spotify[utype]="$resultunlocktype"
+else
+spotify[ustatus]="${smedia[bad]}"
+spotify[uregion]="${smedia[nodata]}"
+spotify[utype]="${smedia[nodata]}"
+fi
 }"""
 
 NEW_SHOW_MEDIA = r"""show_media(){
 echo -ne "\r${smedia[title]}\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok       Disney+      Netflix      Youtube     AmazonPV $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[status]}${tiktok[ustatus]}    ${disney[ustatus]}    ${netflix[ustatus]}    ${youtube[ustatus]}    ${amazon[ustatus]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${tiktok[uregion]}    ${disney[uregion]}    ${netflix[uregion]}    ${youtube[uregion]}    ${amazon[uregion]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[type]}${tiktok[utype]}    ${disney[utype]}    ${netflix[utype]}    ${youtube[utype]}    ${amazon[utype]}$Font_Suffix\n"
-echo -ne "\r\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I ChatGPT      Reddit       IGAudio       Meta   $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[status]}${chatgpt[ustatus]}    ${reddit[ustatus]}    ${instagram_audio[ustatus]}    ${meta[ustatus]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${chatgpt[uregion]}    ${reddit[uregion]}    ${instagram_audio[uregion]}    ${meta[uregion]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[type]}${chatgpt[utype]}    ${reddit[utype]}    ${instagram_audio[utype]}    ${meta[utype]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I     TikTok      Disney+     Netflix     Youtube    AmazonPV $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}    ${tiktok[ustatus]}   ${disney[ustatus]}   ${netflix[ustatus]}   ${youtube[ustatus]}   ${amazon[ustatus]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green    ${tiktok[uregion]}   ${disney[uregion]}   ${netflix[uregion]}   ${youtube[uregion]}   ${amazon[uregion]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}    ${tiktok[utype]}   ${disney[utype]}   ${netflix[utype]}   ${youtube[utype]}   ${amazon[utype]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I     ChatGPT     Reddit      IGAudio      Meta       Spotify $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}    ${chatgpt[ustatus]}   ${reddit[ustatus]}   ${instagram_audio[ustatus]}   ${meta[ustatus]}   ${spotify[ustatus]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green    ${chatgpt[uregion]}   ${reddit[uregion]}   ${instagram_audio[uregion]}   ${meta[uregion]}   ${spotify[uregion]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}    ${chatgpt[utype]}   ${reddit[utype]}   ${instagram_audio[utype]}   ${meta[utype]}   ${spotify[utype]}$Font_Suffix\n"
 }"""
 
 NEW_SHOW_AD = """show_ad(){
@@ -258,19 +328,10 @@ def replace_bash_function(text: str, func_name: str, replacement: str) -> str:
     if start_idx is None:
         raise RuntimeError(f"Could not find function {func_name}() in ip.sh")
 
-    # In xykt/IPQuality, top-level functions end with a lone '}' at column 0,
-    # except nested functions inside show_ad() also end with '}'. Track brace depth safely
-    # OR find the next top-level function / top-level closing brace!
-    # Notice: in ip.sh, nested functions (print_pair/print_block inside show_ad) are defined at col 0 too,
-    # so we track simple brace balance across non-quoted lines? Even simpler & exact:
-    # count '{' and '}' on lines while handling nested functions!
-    # Wait: bash scripts have ${var} and { ... }, which are balanced on each line, so brace depth works!
     depth = 0
     end_idx = None
     for i in range(start_idx, len(lines)):
-        line = lines[i]
-        # Strip escaped braces \{ and \} and single-quoted strings to avoid regex brace noise
-        cleaned = re.sub(r"'[^']*'", "", line)
+        cleaned = re.sub(r"'[^']*'", "", lines[i])
         cleaned = re.sub(r"\\[{}]", "", cleaned)
         depth += cleaned.count("{") - cleaned.count("}")
         if depth == 0:
@@ -306,14 +367,17 @@ def remove_bash_function_if_present(text: str, func_name: str) -> str:
 def patch_content(source: str) -> str:
     text = source.replace("\r\n", "\n").replace("\r", "\n")
 
-    # Make idempotent: remove our previously injected functions/declarations/lines if re-running
-    text = remove_bash_function_if_present(text, "MediaUnlockTest_InstagramAudio")
-    text = remove_bash_function_if_present(text, "MediaUnlockTest_Meta")
-    text = re.sub(r"^declare -A instagram_audio\n", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^declare -A meta\n", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^MediaUnlockTest_InstagramAudio \$2\n", "", text, flags=re.MULTILINE)
-    text = re.sub(r"^MediaUnlockTest_Meta \$2\n", "", text, flags=re.MULTILINE)
-    text = re.sub(r'^media_updates\+=".Media \|= \. \* \{ (?:InstagramAudio|Meta): .*?\n', "", text, flags=re.MULTILINE)
+    # Idempotency cleanup
+    for fn in ("MediaUnlockTest_InstagramAudio", "MediaUnlockTest_Meta", "MediaUnlockTest_Spotify"):
+        text = remove_bash_function_if_present(text, fn)
+    text = re.sub(r"^declare -A (?:instagram_audio|meta|spotify)\n", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^MediaUnlockTest_(?:InstagramAudio|Meta|Spotify) \$2\n", "", text, flags=re.MULTILINE)
+    text = re.sub(
+        r'^media_updates\+=".Media \|= \. \* \{ (?:InstagramAudio|Meta|Spotify): .*?\n',
+        "",
+        text,
+        flags=re.MULTILINE,
+    )
 
     # 1. Insert associative array declarations right after declare -A chatgpt
     if "declare -A chatgpt\n" not in text:
@@ -324,27 +388,40 @@ def patch_content(source: str) -> str:
         1,
     )
 
-    # 2. Replace MediaUnlockTest_Reddit with fixed Reddit + new InstagramAudio & Meta functions
-    text = replace_bash_function(text, "MediaUnlockTest_Reddit", NEW_REDDIT_AND_META_FUNCS)
+    # 2. Replace MediaUnlockTest_Reddit with fixed Reddit + InstagramAudio, Meta, Spotify
+    text = replace_bash_function(text, "MediaUnlockTest_Reddit", NEW_MEDIA_FUNCS)
 
-    # 3. Replace show_media with 5+4 layout (<= 72 cols)
+    # 3. Replace show_media with 5+5 aligned grid (<= 72 cols)
     text = replace_bash_function(text, "show_media", NEW_SHOW_MEDIA)
 
     # 4. Neutralize show_ad() and standalone show_ad calls
     text = replace_bash_function(text, "show_ad", NEW_SHOW_AD)
     text = re.sub(r"^[ \t]*show_ad[ \t]*;?[ \t]*$", "ADLines=0", text, flags=re.MULTILINE)
 
-    # 5. Add InstagramAudio and Meta calls inside check_IP() right after MediaUnlockTest_Reddit $2
+    # 5. Add new calls inside check_IP() right after MediaUnlockTest_Reddit $2
     reddit_call = "MediaUnlockTest_Reddit $2\n"
     if reddit_call not in text:
         raise RuntimeError("Could not find 'MediaUnlockTest_Reddit $2' call in ip.sh")
     text = text.replace(
         reddit_call,
-        "MediaUnlockTest_Reddit $2\nMediaUnlockTest_InstagramAudio $2\nMediaUnlockTest_Meta $2\n",
+        "MediaUnlockTest_Reddit $2\n"
+        "MediaUnlockTest_InstagramAudio $2\n"
+        "MediaUnlockTest_Meta $2\n"
+        "MediaUnlockTest_Spotify $2\n",
         1,
     )
 
-    # 6. Add InstagramAudio and Meta fields to save_json()
+    # 6. Sanitize ANSI before stripping brackets for Reddit & Youtube Region in save_json()
+    text = text.replace(
+        'media_updates+=".Media |= . * { Reddit: { Region: \\"$(clean_ansi "${reddit[uregion]//[][]/}")\\" } } | "\n',
+        'media_updates+=".Media |= . * { Reddit: { Region: \\"$(clean_ansi "${reddit[uregion]}"|tr -d \'[]\')\\" } } | "\n',
+    )
+    text = text.replace(
+        'media_updates+=".Media |= . * { Youtube: { Region: \\"$(clean_ansi "${youtube[uregion]//[][]/}")\\" } } | "\n',
+        'media_updates+=".Media |= . * { Youtube: { Region: \\"$(clean_ansi "${youtube[uregion]}"|tr -d \'[]\')\\" } } | "\n',
+    )
+
+    # 7. Add InstagramAudio, Meta, and Spotify fields to save_json()
     json_status_anchor = 'media_updates+=".Media |= . * { ChatGPT: { Status: \\"$(clean_ansi "${chatgpt[ustatus]:-null}")\\" } } | "\n'
     json_region_anchor = 'media_updates+=".Media |= . * { ChatGPT: { Region: \\"$(clean_ansi "${chatgpt[uregion]//[][]/}")\\" } } | "\n'
     json_type_anchor = 'media_updates+=".Media |= . * { ChatGPT: { Type: \\"$(clean_ansi "${chatgpt[utype]:-null}")\\" } } | "\n'
@@ -353,17 +430,20 @@ def patch_content(source: str) -> str:
         (
             json_status_anchor,
             'media_updates+=".Media |= . * { InstagramAudio: { Status: \\"$(clean_ansi "${instagram_audio[ustatus]:-null}")\\" } } | "\n'
-            'media_updates+=".Media |= . * { Meta: { Status: \\"$(clean_ansi "${meta[ustatus]:-null}")\\" } } | "\n',
+            'media_updates+=".Media |= . * { Meta: { Status: \\"$(clean_ansi "${meta[ustatus]:-null}")\\" } } | "\n'
+            'media_updates+=".Media |= . * { Spotify: { Status: \\"$(clean_ansi "${spotify[ustatus]:-null}")\\" } } | "\n',
         ),
         (
             json_region_anchor,
-            'media_updates+=".Media |= . * { InstagramAudio: { Region: \\"$(clean_ansi "${instagram_audio[uregion]//[][]/}")\\" } } | "\n'
-            'media_updates+=".Media |= . * { Meta: { Region: \\"$(clean_ansi "${meta[uregion]//[][]/}")\\" } } | "\n',
+            'media_updates+=".Media |= . * { InstagramAudio: { Region: \\"$(clean_ansi "${instagram_audio[uregion]}"|tr -d \'[]\')\\" } } | "\n'
+            'media_updates+=".Media |= . * { Meta: { Region: \\"$(clean_ansi "${meta[uregion]}"|tr -d \'[]\')\\" } } | "\n'
+            'media_updates+=".Media |= . * { Spotify: { Region: \\"$(clean_ansi "${spotify[uregion]}"|tr -d \'[]\')\\" } } | "\n',
         ),
         (
             json_type_anchor,
             'media_updates+=".Media |= . * { InstagramAudio: { Type: \\"$(clean_ansi "${instagram_audio[utype]:-null}")\\" } } | "\n'
-            'media_updates+=".Media |= . * { Meta: { Type: \\"$(clean_ansi "${meta[utype]:-null}")\\" } } | "\n',
+            'media_updates+=".Media |= . * { Meta: { Type: \\"$(clean_ansi "${meta[utype]:-null}")\\" } } | "\n'
+            'media_updates+=".Media |= . * { Spotify: { Type: \\"$(clean_ansi "${spotify[utype]:-null}")\\" } } | "\n',
         ),
     ]:
         if anchor not in text:
@@ -382,7 +462,7 @@ def patch_content(source: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Patch upstream xykt/IPQuality ip.sh (no ads + Reddit fix + InstagramAudio + Meta + 5+4 layout)."
+        description="Patch upstream xykt/IPQuality ip.sh (no ads + Reddit fix + IGAudio + Meta + Spotify + 5+5 aligned layout)."
     )
     parser.add_argument(
         "script",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify patched ip.sh: syntax, idempotency, zero ads, 72-col layout alignment, JSON, and live probes."""
+"""Verify patched ip.sh: syntax, idempotency, zero ads, 72-col 5+5 layout alignment, red CN, JSON, and live probes."""
 
 from __future__ import annotations
 
@@ -74,7 +74,13 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("Found active standalone show_ad call in ip.sh")
 
     # 3. Required functions present
-    for fn in ("MediaUnlockTest_Reddit", "MediaUnlockTest_InstagramAudio", "MediaUnlockTest_Meta", "show_media"):
+    for fn in (
+        "MediaUnlockTest_Reddit",
+        "MediaUnlockTest_InstagramAudio",
+        "MediaUnlockTest_Meta",
+        "MediaUnlockTest_Spotify",
+        "show_media",
+    ):
         if f"{fn}()" not in text:
             raise AssertionError(f"Missing function {fn}() in ip.sh")
 
@@ -88,7 +94,6 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
 
 
 def build_sourceable_prefix(text: str) -> str:
-    """Return ip.sh up to just before the top-level execution lines at the bottom."""
     marker = "\ngenerate_random_user_agent\n"
     idx = text.rfind(marker)
     if idx == -1:
@@ -103,21 +108,27 @@ def verify_layout_and_json(text: str, bash_bin: str) -> None:
         driver = prefix + f"""
 YY="{lang}"
 set_language
-tiktok=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
-disney=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
-netflix=([ustatus]="${{smedia[org]}}" [uregion]="  [JP]   " [utype]="${{smedia[dns]}}")
-youtube=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
-amazon=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
-chatgpt=([ustatus]="${{smedia[web]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
-reddit=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
-instagram_audio=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
-meta=([ustatus]="${{smedia[cn]}}" [uregion]="  [CN]   " [utype]="${{smedia[nodata]}}")
+tiktok=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+disney=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+netflix=([ustatus]="${{smedia[org]}}" [uregion]="  [US]   " [utype]="${{smedia[dns]}}")
+youtube=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+amazon=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+chatgpt=([ustatus]="${{smedia[web]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+reddit=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+instagram_audio=([ustatus]="${{smedia[no]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
+meta=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
+spotify=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 show_media
 """
         res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
         if res.returncode != 0:
             raise AssertionError(f"show_media ({lang}) failed:\n{res.stderr.decode('utf-8', 'replace')}")
         out = res.stdout.decode("utf-8")
+
+        # Verify red ANSI escape wraps [CN] and restores green afterwards
+        if "\x1b[31m[CN]\x1b[32m" not in out:
+            raise AssertionError(f"Expected red [CN] ANSI sequence in show_media ({lang}) output")
+
         lines = [line.lstrip("\r") for line in out.splitlines()]
         for lineno, line in enumerate(lines, start=1):
             w = display_width(line)
@@ -126,10 +137,10 @@ show_media
                     f"show_media ({lang}) line {lineno} exceeds 72 columns (width={w}): {ANSI_RE.sub('', line)!r}"
                 )
         plain = "\n".join(ANSI_RE.sub("", l) for l in lines)
-        for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "ChatGPT", "Reddit", "IGAudio", "Meta"):
+        for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "ChatGPT", "Reddit", "IGAudio", "Meta", "Spotify"):
             if token not in plain:
                 raise AssertionError(f"Missing service {token} in show_media ({lang})")
-        print(f"[PASS] Layout check ({lang}, max width={max(display_width(l) for l in lines)}/72):")
+        print(f"[PASS] Layout & red [CN] check ({lang}, max width={max(display_width(l) for l in lines)}/72):")
         if lang == "cn":
             for l in plain.splitlines():
                 print("  " + l)
@@ -141,7 +152,7 @@ show_media
         raise AssertionError(f"show_ad check failed: rc={ad_res.returncode} out={ad_res.stdout!r} err={ad_res.stderr!r}")
     print("[PASS] show_ad no-op check (ADLines=0, 0 output)")
 
-    # Verify save_json produces valid JSON containing InstagramAudio and Meta (only if jq exists)
+    # Verify save_json cleanly strips red [CN] ANSI to pure "CN" and includes Spotify/Meta/InstagramAudio
     jq_check = run_bash(bash_bin, ["-c", "command -v jq >/dev/null 2>&1"])
     if jq_check.returncode == 0:
         json_driver = prefix + """
@@ -150,15 +161,16 @@ set_language
 ipjson='{"Head":{},"Info":{},"Type":{},"Score":{},"Factor":{},"Media":{},"Mail":{}}'
 IP="1.1.1.1"
 IPhide="1.1.*.*"
-tiktok=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
-disney=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
-netflix=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
-youtube=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
-amazon=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
-reddit=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
-instagram_audio=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
-meta=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
-chatgpt=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
+tiktok=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
+disney=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
+netflix=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
+youtube=([ustatus]="${smedia[cn]}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${smedia[nodata]}")
+amazon=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
+reddit=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
+instagram_audio=([ustatus]="${smedia[no]}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${smedia[nodata]}")
+meta=([ustatus]="${smedia[cn]}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${smedia[nodata]}")
+spotify=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
+chatgpt=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
 smail[local]=0
 save_json
 printf '%s' "$ipjson"
@@ -167,17 +179,18 @@ printf '%s' "$ipjson"
         if jres.returncode != 0:
             raise AssertionError(f"save_json failed:\n{jres.stderr.decode('utf-8', 'replace')}")
         parsed = json.loads(jres.stdout.decode("utf-8"))
-        for key in ("Reddit", "InstagramAudio", "Meta"):
-            entry = parsed.get("Media", {}).get(key)
-            if not entry or entry.get("Status") != "Yes" or entry.get("Region") != "JP":
-                raise AssertionError(f"Invalid JSON Media.{key}: {entry!r}")
-        print("[PASS] save_json check (valid JSON with Reddit, InstagramAudio, Meta)")
+        media = parsed.get("Media", {})
+        assert media.get("Reddit", {}).get("Region") == "US", f"Bad Reddit JSON: {media.get('Reddit')}"
+        assert media.get("InstagramAudio", {}).get("Region") == "CN", f"ANSI leak in InstagramAudio JSON: {media.get('InstagramAudio')}"
+        assert media.get("Meta", {}).get("Region") == "CN", f"ANSI leak in Meta JSON: {media.get('Meta')}"
+        assert media.get("Youtube", {}).get("Region") == "CN", f"ANSI leak in Youtube JSON: {media.get('Youtube')}"
+        assert media.get("Spotify", {}).get("Status") == "Yes" and media.get("Spotify", {}).get("Region") == "US", f"Bad Spotify JSON: {media.get('Spotify')}"
+        print("[PASS] save_json check (clean pure 'CN' without ANSI leak + Spotify/Meta/InstagramAudio)")
     else:
         print("[SKIP] jq not installed locally; save_json will be verified in Linux CI")
 
 
 def verify_live_functions(text: str, bash_bin: str) -> None:
-    """Execute the real MediaUnlockTest_Reddit, InstagramAudio, and Meta functions against live endpoints."""
     prefix = build_sourceable_prefix(text)
     driver = prefix + """
 YY="en"
@@ -191,9 +204,11 @@ Check_DNS_3(){ echo 1; }
 MediaUnlockTest_Reddit 4
 MediaUnlockTest_InstagramAudio 4
 MediaUnlockTest_Meta 4
+MediaUnlockTest_Spotify 4
 printf 'REDDIT=%s|%s|%s\n' "$(clean_ansi "${reddit[ustatus]}")" "$(clean_ansi "${reddit[uregion]}")" "$(clean_ansi "${reddit[utype]}")"
 printf 'IGAUDIO=%s|%s|%s\n' "$(clean_ansi "${instagram_audio[ustatus]}")" "$(clean_ansi "${instagram_audio[uregion]}")" "$(clean_ansi "${instagram_audio[utype]}")"
 printf 'META=%s|%s|%s\n' "$(clean_ansi "${meta[ustatus]}")" "$(clean_ansi "${meta[uregion]}")" "$(clean_ansi "${meta[utype]}")"
+printf 'SPOTIFY=%s|%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi "${spotify[uregion]}")" "$(clean_ansi "${spotify[utype]}")"
 """
     res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
     if res.returncode != 0:
@@ -209,24 +224,23 @@ printf 'META=%s|%s|%s\n' "$(clean_ansi "${meta[ustatus]}")" "$(clean_ansi "${met
             k, v = line.split("=", 1)
             results[k] = v.split("|")
 
-    # Meta MUST succeed with a valid 2-letter region or known status (not Failed)
     meta_r = results.get("META", [])
     if not meta_r or meta_r[0] not in ("Yes", "China", "Block"):
         raise AssertionError(f"Live Meta check unexpected result: {meta_r}")
     if meta_r[0] == "Yes" and not re.match(r"^\[[A-Z]{2}\]$", meta_r[1]):
         raise AssertionError(f"Live Meta check missing 2-letter region: {meta_r}")
 
-    # Reddit MUST return a valid status (Yes / Block — note datacenter runners may legitimately be Blocked by Reddit)
     reddit_r = results.get("REDDIT", [])
     if not reddit_r or reddit_r[0] not in ("Yes", "Block"):
-        raise AssertionError(f"Live Reddit check unexpected result (curl error?): {reddit_r}")
+        raise AssertionError(f"Live Reddit check unexpected result: {reddit_r}")
 
-    # InstagramAudio: Yes / Block (warn only if datacenter IP hits login wall -> Failed)
     ig_r = results.get("IGAUDIO", [])
     if not ig_r or ig_r[0] not in ("Yes", "Block", "Failed"):
         raise AssertionError(f"Live InstagramAudio check unexpected result: {ig_r}")
-    if ig_r[0] == "Failed":
-        print("[WARN] InstagramAudio returned Failed (likely datacenter IP login wall on runner)")
+
+    sp_r = results.get("SPOTIFY", [])
+    if not sp_r or sp_r[0] not in ("Yes", "Block", "China"):
+        raise AssertionError(f"Live Spotify check unexpected result: {sp_r}")
 
     print("[PASS] Live function probe checks completed")
 
@@ -234,7 +248,7 @@ printf 'META=%s|%s|%s\n' "$(clean_ansi "${meta[ustatus]}")" "$(clean_ansi "${met
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify patched ip.sh.")
     parser.add_argument("script", type=Path, default=Path("ip.sh"), nargs="?")
-    parser.add_argument("--live", action="store_true", help="Run live network checks for Reddit, InstagramAudio, Meta")
+    parser.add_argument("--live", action="store_true", help="Run live network checks for Reddit, IGAudio, Meta, Spotify")
     args = parser.parse_args()
 
     bash_bin = find_bash()
