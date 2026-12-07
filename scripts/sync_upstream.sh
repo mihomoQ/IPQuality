@@ -47,22 +47,25 @@ if [[ $MERGE_RC -ne 0 ]]; then
     echo "$UNMERGED"
     while IFS= read -r conflict_file; do
         [[ -z "$conflict_file" ]] && continue
-        if [[ "$conflict_file" != "ip.sh" ]]; then
+        if [[ "$conflict_file" != "ip.sh" && "$conflict_file" != "README.md" ]]; then
             echo "ERROR: Unexpected conflict in non-patched file: $conflict_file" >&2
             git merge --abort || true
             exit 1
         fi
     done <<< "$UNMERGED"
-    echo "Auto-resolving ip.sh from upstream and re-applying custom patch..."
-    git checkout --theirs -- ip.sh
+    echo "Auto-resolving ip.sh from upstream (preserving fork README.md) and re-applying custom patch..."
+    git checkout --theirs -- ip.sh 2>/dev/null || true
+    git checkout --ours -- README.md 2>/dev/null || true
 else
     git show "${UPSTREAM_REF}:ip.sh" > ip.sh
+    git checkout HEAD -- README.md 2>/dev/null || true
 fi
 
 "$PYTHON_BIN" scripts/patch_ipquality.py ip.sh
 "$PYTHON_BIN" scripts/verify_ipquality.py ip.sh
 
 git add ip.sh
+[[ -f README.md ]] && git add README.md
 
 if git diff --cached --name-only | grep -q '^\.github/workflows/'; then
     echo "ERROR: Upstream changed .github/workflows/; default GITHUB_TOKEN cannot push workflow updates." >&2
