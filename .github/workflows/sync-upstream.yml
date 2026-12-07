@@ -1,0 +1,48 @@
+name: Sync Upstream & Apply Custom Patches
+
+on:
+  schedule:
+    # Run every 6 hours
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Sync upstream commits and re-apply custom patches
+        id: sync
+        run: |
+          BEFORE_SHA="$(git rev-parse HEAD)"
+          bash scripts/sync_upstream.sh
+          AFTER_SHA="$(git rev-parse HEAD)"
+          if [[ "$BEFORE_SHA" != "$AFTER_SHA" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push synced changes
+        if: steps.sync.outputs.changed == 'true'
+        run: git push origin main
+
+      - name: Verify live Reddit, InstagramAudio, and Meta checks
+        run: python3 scripts/verify_ipquality.py ip.sh --live

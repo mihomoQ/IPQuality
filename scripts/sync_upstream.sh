@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+UPSTREAM_URL="${UPSTREAM_URL:-https://github.com/xykt/IPQuality.git}"
+UPSTREAM_BRANCH="${UPSTREAM_BRANCH:-main}"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+
+if ! "$PYTHON_BIN" --version >/dev/null 2>&1; then
+    PYTHON_BIN="python"
+fi
+
+if git remote get-url upstream >/dev/null 2>&1; then
+    git remote set-url upstream "$UPSTREAM_URL"
+else
+    git remote add upstream "$UPSTREAM_URL"
+fi
+
+echo "Fetching upstream ${UPSTREAM_URL} (${UPSTREAM_BRANCH})..."
+git fetch upstream "$UPSTREAM_BRANCH" --no-tags
+
+UPSTREAM_REF="upstream/${UPSTREAM_BRANCH}"
+UPSTREAM_SHA="$(git rev-parse "$UPSTREAM_REF")"
+UPSTREAM_SHORT="$(git rev-parse --short "$UPSTREAM_REF")"
+
+if git merge-base --is-ancestor "$UPSTREAM_SHA" HEAD; then
+    echo "Already up to date with upstream (${UPSTREAM_SHORT})."
+    "$PYTHON_BIN" scripts/verify_ipquality.py ip.sh
+    exit 0
+fi
+
+COMMIT_SUMMARY="$(git log --oneline --no-decorate -n 20 "HEAD..${UPSTREAM_REF}")"
+echo "New upstream commits detected (${UPSTREAM_SHORT}):"
+echo "$COMMIT_SUMMARY"
+
+set +e
+git merge --no-commit --no-ff "$UPSTREAM_REF"
+MERGE_RC=$?
+set -e
+
+if [[ $MERGE_RC -ne 0 ]]; then
+    UNMERGED="$(git diff --name-only --diff-filter=U)"
+    if [[ -z "$UNMERGED" ]]; then
+        echo "ERROR: git merge failed with exit code $MERGE_RC and no unmerged files." >&2
+        exit "$MERGE_RC"
+    fi
+    echo "Merge conflicts detected:"
+    echo "$UNMERGED"
+    while IFS= read -r conflict_file; do
+        [[ -z "$conflict_file" ]] && continue
+        if [[ "$conflict_file" != "ip.sh" ]]; then
+            echo "ERROR: Unexpected conflict in non-patched file: $conflict_file" >&2
+            git merge --abort || true
+            exit 1
+        fi
+    done <<< "$UNMERGED"
+    echo "Auto-resolving ip.sh from upstream and re-applying custom patch..."
+    git checkout --theirs -- ip.sh
+else
+    git show "${UPSTREAM_REF}:ip.sh" > ip.sh
+fi
+
+"$PYTHON_BIN" scripts/patch_ipquality.py ip.sh
+"$PYTHON_BIN" scripts/verify_ipquality.py ip.sh
+
+git add ip.sh
+
+if git diff --cached --name-only | grep -q '^\.github/workflows/'; then
+    echo "ERROR: Upstream changed .github/workflows/; default GITHUB_TOKEN cannot push workflow updates." >&2
+    git merge --abort || true
+    exit 1
+fi
+
+COMMIT_MSG=$(cat <<EOF
+chore: sync upstream (${UPSTREAM_SHORT}) and apply custom patches
+
+Synced from ${UPSTREAM_URL} (${UPSTREAM_BRANCH}):
+${COMMIT_SUMMARY}
+EOF
+)
+
+git commit -m "$COMMIT_MSG"
+echo "Successfully created sync commit for upstream ${UPSTREAM_SHORT}."

@@ -55,6 +55,8 @@ declare -A youtube
 declare -A amazon
 declare -A reddit
 declare -A chatgpt
+declare -A instagram_audio
+declare -A meta
 declare IPV4
 declare IPV6
 declare IPV4check=1
@@ -1571,12 +1573,12 @@ local checkunlockurl="reddit.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result2=$(Check_DNS_2 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result2)
-local resp http_code html region
+local resp http_code html region=""
 local resolve_opt=""
 if [ "$1" = "6" ];then
 local dual_ipv6
-dual_ipv6=$(dig AAAA reddit.com +short|head -n 1)
-[[ -z $dual_ipv6 ]]&&dual_ipv6=$(dig AAAA dualstack.reddit.map.fastly.net +short|head -n 1)
+dual_ipv6=$(dig AAAA reddit.com +short|grep -m1 ':')
+[[ -z $dual_ipv6 ]]&&dual_ipv6=$(dig AAAA dualstack.reddit.map.fastly.net +short|grep -m1 ':')
 if [ -n "$dual_ipv6" ];then
 resolve_opt="--resolve www.reddit.com:443:[$dual_ipv6]"
 else
@@ -1586,14 +1588,18 @@ reddit[utype]="${smedia[nodata]}"
 return
 fi
 fi
-resp=$(curl $useNIC $usePROXY -$1 -fsL --http2 --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36" -H 'Accept: */*' -H 'Accept-Language: zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7' -H 'Accept-Encoding: gzip, deflate, br, zstd' -H 'Referer: https://www.reddit.com/' -H 'Origin: https://www.reddit.com' -H 'Sec-CH-UA: "Google Chrome";v="136", "Chromium";v="136", "Not.A/Brand";v="99"' -H 'Sec-CH-UA-Mobile: ?0' -H 'Sec-CH-UA-Platform: "Windows"' -H 'Sec-Fetch-Dest: empty' -H 'Sec-Fetch-Mode: cors' -H 'Sec-Fetch-Site: same-origin' -H 'Priority: u=1, i' -H 'Connection: keep-alive' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat")
+resp=$(curl $CurlARG -$1 -sL --http2 --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat" 2>/dev/null)
 http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
 html=$(printf '%s' "$resp"|sed '$d')
 if [ "$http_code" = "200" ];then
+if grep -qiE "blocked by network security|Whoa there, pardner" <<<"$html";then
+http_code="403"
+else
 region=$(grep -oE 'country="[^"]+"' <<<"$html"|sed -n 's/^country="\([^"]*\)"$/\1/p'|grep -m1 .)
 fi
+fi
 case "$http_code" in
-000)reddit[ustatus]="${smedia[bad]}"
+000|"")reddit[ustatus]="${smedia[bad]}"
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
 ;;
@@ -1602,13 +1608,166 @@ reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
 ;;
 200)reddit[ustatus]="${smedia[yes]}"
+if [[ "$region" =~ ^[A-Za-z]{2}$ ]];then
+region="${region^^}"
 reddit[uregion]="  [$region]   "
+else
+reddit[uregion]="${smedia[nodata]}"
+fi
 reddit[utype]="$resultunlocktype"
 ;;
 *)reddit[ustatus]="${smedia[bad]}"
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
 esac
+}
+function MediaUnlockTest_InstagramAudio(){
+local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}InstagramAudio $Font_Suffix"
+((ibar_step+=3))
+show_progress_bar "$temp_info" $((40-15-${sinfo[lmedia]}))&
+bar_pid="$!"&&disown "$bar_pid"
+trap "kill_progress_bar" RETURN
+instagram_audio=()
+local checkunlockurl="www.instagram.com"
+local result1=$(Check_DNS_1 $checkunlockurl)
+local result3=$(Check_DNS_3 $checkunlockurl)
+local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
+local sc pk resp http_code html mute="" region="" effective_url
+local found=0
+local saw_blocked=0
+local -a ig_posts=("DgYNo9lBlfi:4042040655068157922" "DgdXP7MBPFz:4043490289862898035")
+local item
+for item in "${ig_posts[@]}";do
+sc="${item%%:*}"
+resp=$(curl $CurlARG -$1 -sL --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}\n%{url_effective}' "https://www.instagram.com/p/${sc}/" 2>/dev/null)
+effective_url=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
+http_code=$(printf '%s' "$resp"|tail -n 2|head -n 1|tr -d '\r')
+html=$(printf '%s' "$resp"|sed '$d'|sed '$d')
+if [ -z "$region" ]&&[ -n "$html" ];then
+region=$(grep -oE '"PolarisSiteData",\[\],\{"country_code":"[A-Z]{2}"' <<<"$html"|head -n 1|sed -E 's/.*"country_code":"([A-Z]{2})"/\1/')
+fi
+if [ "$http_code" = "403" ]||[ "$http_code" = "451" ];then
+saw_blocked=1
+break
+fi
+if [[ "$effective_url" == *"/accounts/login"* ]]||[ "$http_code" = "429" ];then
+continue
+fi
+if [ "$http_code" = "200" ];then
+mute=$(grep -oE '"music_consumption_info":\{[^}]*"should_mute_audio":(true|false)' <<<"$html"|head -n 1|sed -E 's/.*"should_mute_audio":(true|false).*/\1/')
+if [ "$mute" = "false" ]||[ "$mute" = "true" ];then
+found=1
+break
+fi
+fi
+done
+if [ "$found" -eq 0 ]&&[ "$saw_blocked" -eq 0 ];then
+local cj home_html lsd csrf gql_resp
+cj=$(mktemp)
+home_html=$(curl $CurlARG -$1 -sL --tlsv1.3 -c "$cj" --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 "https://www.instagram.com/" 2>/dev/null)
+if [ -z "$region" ]&&[ -n "$home_html" ];then
+region=$(grep -oE '"PolarisSiteData",\[\],\{"country_code":"[A-Z]{2}"' <<<"$home_html"|head -n 1|sed -E 's/.*"country_code":"([A-Z]{2})"/\1/')
+fi
+lsd=$(grep -oE '"LSD",\[\],\{"token":"[^"]+"' <<<"$home_html"|head -n 1|sed -E 's/.*"token":"([^"]+)"/\1/')
+if [ -n "$lsd" ];then
+for item in "${ig_posts[@]}";do
+sc="${item%%:*}"
+pk="${item##*:}"
+curl $CurlARG -$1 -s --tlsv1.3 -b "$cj" -c "$cj" --user-agent "$UA_Browser" -H 'Accept: */*' -H 'X-IG-App-ID: 936619743392459' -H 'X-ASBD-ID: 129477' -H 'X-IG-WWW-Claim: 0' -H 'Origin: https://www.instagram.com' -H "Referer: https://www.instagram.com/p/${sc}/" --max-time 10 "https://www.instagram.com/api/v1/web/get_ruling_for_content/?content_type=MEDIA&target_id=${pk}" >/dev/null 2>&1
+csrf=$(awk '$6=="csrftoken"{print $7}' "$cj"|tail -n 1)
+gql_resp=$(curl $CurlARG -$1 -s --tlsv1.3 -X POST -b "$cj" --user-agent "$UA_Browser" -H 'Accept: */*' -H 'Content-Type: application/x-www-form-urlencoded' -H 'X-IG-App-ID: 936619743392459' -H 'X-ASBD-ID: 129477' -H 'X-IG-WWW-Claim: 0' -H 'X-FB-Friendly-Name: PolarisLoggedOutDesktopWWWPostRootContentQuery' -H "X-CSRFToken: ${csrf}" -H "X-FB-LSD: ${lsd}" -H 'X-Requested-With: XMLHttpRequest' -H 'Origin: https://www.instagram.com' -H "Referer: https://www.instagram.com/p/${sc}/" -H 'Sec-Fetch-Site: same-origin' -H 'Sec-Fetch-Mode: cors' -H 'Sec-Fetch-Dest: empty' --data-urlencode "lsd=${lsd}" --data-urlencode 'fb_api_caller_class=RelayModern' --data-urlencode 'fb_api_req_friendly_name=PolarisLoggedOutDesktopWWWPostRootContentQuery' --data-urlencode 'server_timestamps=true' --data-urlencode "variables={\"media_id\":\"${pk}\"}" --data-urlencode 'doc_id=27130156389949648' --compressed --max-time 10 "https://www.instagram.com/api/graphql" 2>/dev/null)
+mute=$(grep -oE '"music_consumption_info":\{[^}]*"should_mute_audio":(true|false)' <<<"$gql_resp"|head -n 1|sed -E 's/.*"should_mute_audio":(true|false).*/\1/')
+if [ "$mute" = "false" ]||[ "$mute" = "true" ];then
+found=1
+break
+fi
+done
+fi
+rm -f "$cj"
+fi
+local reg_cell="${smedia[nodata]}"
+if [[ "$region" =~ ^[A-Z]{2}$ ]];then
+reg_cell="  [$region]   "
+fi
+if [ "$found" -eq 1 ];then
+if [ "$mute" = "false" ];then
+instagram_audio[ustatus]="${smedia[yes]}"
+instagram_audio[uregion]="$reg_cell"
+instagram_audio[utype]="$resultunlocktype"
+else
+instagram_audio[ustatus]="${smedia[no]}"
+instagram_audio[uregion]="$reg_cell"
+instagram_audio[utype]="${smedia[nodata]}"
+fi
+elif [ "$saw_blocked" -eq 1 ];then
+instagram_audio[ustatus]="${smedia[no]}"
+instagram_audio[uregion]="$reg_cell"
+instagram_audio[utype]="${smedia[nodata]}"
+else
+instagram_audio[ustatus]="${smedia[bad]}"
+instagram_audio[uregion]="$reg_cell"
+instagram_audio[utype]="${smedia[nodata]}"
+fi
+}
+function MediaUnlockTest_Meta(){
+local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Meta $Font_Suffix"
+((ibar_step+=3))
+show_progress_bar "$temp_info" $((40-5-${sinfo[lmedia]}))&
+bar_pid="$!"&&disown "$bar_pid"
+trap "kill_progress_bar" RETURN
+meta=()
+local checkunlockurl="www.facebook.com"
+local result1=$(Check_DNS_1 $checkunlockurl)
+local result3=$(Check_DNS_3 $checkunlockurl)
+local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
+local resp http_code html region=""
+resp=$(curl $CurlARG -$1 -sL --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}' "https://www.facebook.com/business/" 2>/dev/null)
+http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
+html=$(printf '%s' "$resp"|sed '$d')
+if [ "$http_code" = "200" ];then
+region=$(grep -oE '"country":"[A-Z]{2}","salesRegion"' <<<"$html"|head -n 1|sed -E 's/.*"country":"([A-Z]{2})".*/\1/')
+fi
+if [ -z "$region" ]&&[ "$http_code" != "403" ]&&[ "$http_code" != "451" ];then
+local resp2 code2 html2
+resp2=$(curl $CurlARG -$1 -sL --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}' "https://www.meta.com/about/" 2>/dev/null)
+code2=$(printf '%s' "$resp2"|tail -n 1|tr -d '\r')
+html2=$(printf '%s' "$resp2"|sed '$d')
+if [ "$code2" = "200" ];then
+region=$(grep -oE 'DollyLocalizationConfig",\[\],\{"?country"?:"[A-Z]{2}"' <<<"$html2"|head -n 1|sed -E 's/.*"?country"?:"([A-Z]{2})".*/\1/')
+[[ -z "$http_code" || "$http_code" == "000" ]]&&http_code="$code2"
+fi
+fi
+if [ -z "$region" ]&&[ "$http_code" != "403" ]&&[ "$http_code" != "451" ];then
+local resp3 code3 html3
+resp3=$(curl $CurlARG -$1 -sL --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}' "https://www.whatsapp.com/" 2>/dev/null)
+code3=$(printf '%s' "$resp3"|tail -n 1|tr -d '\r')
+html3=$(printf '%s' "$resp3"|sed '$d')
+if [ "$code3" = "200" ];then
+region=$(grep -oE '"?ipCountry"?:"[A-Z]{2}"' <<<"$html3"|head -n 1|sed -E 's/.*"?"?ipCountry"?:"([A-Z]{2})".*/\1/')
+[[ -z "$http_code" || "$http_code" == "000" ]]&&http_code="$code3"
+fi
+fi
+if [ "$http_code" = "403" ]||[ "$http_code" = "451" ];then
+meta[ustatus]="${smedia[no]}"
+meta[uregion]="${smedia[nodata]}"
+meta[utype]="${smedia[nodata]}"
+elif [[ "$region" == "CN" ]];then
+meta[ustatus]="${smedia[cn]}"
+meta[uregion]="  [CN]   "
+meta[utype]="${smedia[nodata]}"
+elif [[ "$region" =~ ^[A-Z]{2}$ ]];then
+meta[ustatus]="${smedia[yes]}"
+meta[uregion]="  [$region]   "
+meta[utype]="$resultunlocktype"
+elif [ "$http_code" = "200" ];then
+meta[ustatus]="${smedia[yes]}"
+meta[uregion]="${smedia[nodata]}"
+meta[utype]="$resultunlocktype"
+else
+meta[ustatus]="${smedia[bad]}"
+meta[uregion]="${smedia[nodata]}"
+meta[utype]="${smedia[nodata]}"
+fi
 }
 function OpenAITest(){
 local temp_info="$Font_Cyan$Font_B${sinfo[ai]}${Font_I}ChatGPT $Font_Suffix"
@@ -2113,10 +2272,15 @@ echo -ne "\r$Font_Cyan${sfactor[robot]}$Font_Suffix$tmp_factor\n"
 }
 show_media(){
 echo -ne "\r${smedia[title]}\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok   Disney+  Netflix Youtube  AmazonPV  Reddit   ChatGPT $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[status]}${tiktok[ustatus]}${disney[ustatus]}${netflix[ustatus]}${youtube[ustatus]}${amazon[ustatus]}${reddit[ustatus]}${chatgpt[ustatus]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${tiktok[uregion]}${disney[uregion]}${netflix[uregion]}${youtube[uregion]}${amazon[uregion]}${reddit[uregion]}${chatgpt[uregion]}$Font_Suffix\n"
-echo -ne "\r$Font_Cyan${smedia[type]}${tiktok[utype]}${disney[utype]}${netflix[utype]}${youtube[utype]}${amazon[utype]}${reddit[utype]}${chatgpt[utype]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok       Disney+      Netflix      Youtube      AmazonPV $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}${tiktok[ustatus]}    ${disney[ustatus]}    ${netflix[ustatus]}    ${youtube[ustatus]}    ${amazon[ustatus]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green${tiktok[uregion]}    ${disney[uregion]}    ${netflix[uregion]}    ${youtube[uregion]}    ${amazon[uregion]}$Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}${tiktok[utype]}    ${disney[utype]}    ${netflix[utype]}    ${youtube[utype]}    ${amazon[utype]}$Font_Suffix\n"
+echo -ne "\r\n"
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I  ChatGPT        Reddit       InstagramAudio      Meta    $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[status]}  ${chatgpt[ustatus]}     ${reddit[ustatus]}        ${instagram_audio[ustatus]}      ${meta[ustatus]}   $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[region]}$Font_Green  ${chatgpt[uregion]}     ${reddit[uregion]}        ${instagram_audio[uregion]}      ${meta[uregion]}   $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[type]}  ${chatgpt[utype]}     ${reddit[utype]}        ${instagram_audio[utype]}      ${meta[utype]}   $Font_Suffix\n"
 }
 show_mail(){
 echo -ne "\r${smail[title]}\n"
@@ -2233,71 +2397,7 @@ echo -ne "\r$shelp\n"
 exit 0
 }
 show_ad(){
-RANDOM=$(date +%s)
-local -a ads=()
-local i=1
-while :;do
-local content
-content=$(curl -fsL --max-time 5 "${rawgithub}main/ref/ad$i.ans")||break
-ads+=("$content")
-((i++))
-done
 ADLines=0
-local adCount=${#ads[@]}
-[[ $adCount -eq 0 ]]&&return
-local -a indices=()
-for ((i=1; i<=adCount; i++));do indices+=("$i");done
-for ((i=adCount-1; i>0; i--));do
-local j=$((RANDOM%(i+1)))
-local tmp=${indices[i]}
-indices[i]=${indices[j]}
-indices[j]=$tmp
-done
-local -a aad
-aad[0]=$(curl -sL --max-time 5 "${rawgithub}main/ref/sponsor.ans")
-for ((i=0; i<adCount; i++));do
-aad[${indices[i]}]="${ads[i]}"
-done
-local rows cols
-if ! read rows cols < <(stty size 2>/dev/null);then cols=0;fi
-print_pair(){
-local left="$1" right="$2"
-local -a L R
-mapfile -t L <<<"$left"
-mapfile -t R <<<"$right"
-local i
-for ((i=0; i<12; i++));do
-printf "%-72s$Font_Suffix     %-72s\n" "${L[i]}" "${R[i]}" 1>&2
-done
-ADLines=$((ADLines+12))
-}
-print_block(){
-echo "$1" 1>&2
-ADLines=$((ADLines+12))
-}
-if [[ $cols -ge 150 ]];then
-if ((adCount==0));then
-print_block "${aad[0]}"
-elif ((adCount%2==1));then
-print_pair "${aad[0]}" "${aad[1]}"
-local k
-for ((k=2; k<=adCount; k+=2));do
-print_pair "${aad[$k]}" "${aad[$((k+1))]}"
-done
-else
-print_block "${aad[0]}"
-local k
-for ((k=1; k<=adCount; k+=2));do
-print_pair "${aad[$k]}" "${aad[$((k+1))]}"
-done
-fi
-else
-echo "${aad[0]}" 1>&2
-for ((i=1; i<=adCount; i++));do
-echo "${aad[$i]}" 1>&2
-done
-ADLines=$(((adCount+1)*12))
-fi
 }
 read_ref(){
 Media_Cookie=$(curl $CurlARG -sL --retry 3 --max-time 10 "${rawgithub}main/ref/cookies.txt")
@@ -2481,6 +2581,8 @@ media_updates+=".Media |= . * { Youtube: { Status: \"$(clean_ansi "${youtube[ust
 media_updates+=".Media |= . * { AmazonPrimeVideo: { Status: \"$(clean_ansi "${amazon[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { Reddit: { Status: \"$(clean_ansi "${reddit[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { ChatGPT: { Status: \"$(clean_ansi "${chatgpt[ustatus]:-null}")\" } } | "
+media_updates+=".Media |= . * { InstagramAudio: { Status: \"$(clean_ansi "${instagram_audio[ustatus]:-null}")\" } } | "
+media_updates+=".Media |= . * { Meta: { Status: \"$(clean_ansi "${meta[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { TikTok: { Region: \"$(clean_ansi "${tiktok[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { DisneyPlus: { Region: \"$(clean_ansi "${disney[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { Netflix: { Region: \"$(clean_ansi "${netflix[uregion]//[][]/}")\" } } | "
@@ -2488,6 +2590,8 @@ media_updates+=".Media |= . * { Youtube: { Region: \"$(clean_ansi "${youtube[ure
 media_updates+=".Media |= . * { AmazonPrimeVideo: { Region: \"$(clean_ansi "${amazon[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { Reddit: { Region: \"$(clean_ansi "${reddit[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { ChatGPT: { Region: \"$(clean_ansi "${chatgpt[uregion]//[][]/}")\" } } | "
+media_updates+=".Media |= . * { InstagramAudio: { Region: \"$(clean_ansi "${instagram_audio[uregion]//[][]/}")\" } } | "
+media_updates+=".Media |= . * { Meta: { Region: \"$(clean_ansi "${meta[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { TikTok: { Type: \"$(clean_ansi "${tiktok[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { DisneyPlus: { Type: \"$(clean_ansi "${disney[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { Netflix: { Type: \"$(clean_ansi "${netflix[utype]:-null}")\" } } | "
@@ -2495,6 +2599,8 @@ media_updates+=".Media |= . * { Youtube: { Type: \"$(clean_ansi "${youtube[utype
 media_updates+=".Media |= . * { AmazonPrimeVideo: { Type: \"$(clean_ansi "${amazon[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { Reddit: { Type: \"$(clean_ansi "${reddit[utype]:-null}")\" } } | "
 media_updates+=".Media |= . * { ChatGPT: { Type: \"$(clean_ansi "${chatgpt[utype]:-null}")\" } } | "
+media_updates+=".Media |= . * { InstagramAudio: { Type: \"$(clean_ansi "${instagram_audio[utype]:-null}")\" } } | "
+media_updates+=".Media |= . * { Meta: { Type: \"$(clean_ansi "${meta[utype]:-null}")\" } } | "
 if [[ ${smail[local]} -eq 1 ]];then
 mail_updates+=".Mail |= . + { Port25: true } | "
 for service in "${services[@]}";do
@@ -2552,6 +2658,8 @@ MediaUnlockTest_Netflix $2
 MediaUnlockTest_YouTube_Premium $2
 MediaUnlockTest_PrimeVideo_Region $2
 MediaUnlockTest_Reddit $2
+MediaUnlockTest_InstagramAudio $2
+MediaUnlockTest_Meta $2
 OpenAITest $2
 check_mail
 [[ $2 -eq 4 ]]&&check_dnsbl "$IP" 50
@@ -2614,6 +2722,6 @@ echo -ne "\r$Font_B$Font_Red${swarn[$ERRORcode]}$Font_Suffix\n"
 exit $ERRORcode
 fi
 clear
-show_ad
+ADLines=0
 [[ $IPV4work -ne 0 && $IPV4check -ne 0 ]]&&check_IP "$IPV4" 4
 [[ $IPV6work -ne 0 && $IPV6check -ne 0 ]]&&check_IP "$IPV6" 6

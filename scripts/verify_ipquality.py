@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Verify patched ip.sh: syntax, idempotency, zero ads, 72-col layout alignment, JSON, and live probes."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+from patch_ipquality import patch_content
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def display_width(text: str) -> int:
+    clean = ANSI_RE.sub("", text)
+    width = 0
+    for ch in clean:
+        if ch in ("\r", "\n"):
+            continue
+        eaw = unicodedata.east_asian_width(ch)
+        width += 2 if eaw in ("W", "F") else 1
+    return width
+
+
+def find_bash() -> str:
+    env_bash = os.environ.get("BASH_BIN")
+    if env_bash and Path(env_bash).is_file():
+        return env_bash
+    for candidate in (
+        shutil.which("bash"),
+        r"D:\Software\Git\bin\bash.exe",
+        r"C:\Program Files\Git\bin\bash.exe",
+    ):
+        if candidate and Path(candidate).is_file():
+            if candidate.lower().endswith(r"\system32\bash.exe"):
+                continue
+            return candidate
+    raise RuntimeError("Could not locate a working bash executable.")
+
+
+def run_bash(bash_bin: str, args: list[str], stdin_data: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        [bash_bin, *args],
+        input=stdin_data,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+
+
+def verify_static(script_path: Path, bash_bin: str) -> str:
+    raw = script_path.read_bytes()
+    if b"\r" in raw:
+        raise AssertionError(f"{script_path} contains CR bytes; must be pure LF.")
+    text = raw.decode("utf-8")
+
+    # 1. Idempotency
+    if patch_content(text) != text:
+        raise AssertionError("patch_ipquality.py is not idempotent on ip.sh")
+
+    # 2. Zero ad references
+    if re.search(r"ref/(?:ad[^\s\"']*|sponsor)\.ans", text):
+        raise AssertionError("Found sponsor/ad .ans reference in ip.sh")
+    if re.search(r"^[ \t]*show_ad[ \t]*;?[ \t]*$", text, re.MULTILINE):
+        raise AssertionError("Found active standalone show_ad call in ip.sh")
+
+    # 3. Required functions present
+    for fn in ("MediaUnlockTest_Reddit", "MediaUnlockTest_InstagramAudio", "MediaUnlockTest_Meta", "show_media"):
+        if f"{fn}()" not in text:
+            raise AssertionError(f"Missing function {fn}() in ip.sh")
+
+    # 4. Syntax check
+    res = run_bash(bash_bin, ["-n", str(script_path)])
+    if res.returncode != 0:
+        raise AssertionError(f"bash -n failed:\n{res.stderr.decode('utf-8', 'replace')}")
+
+    print("[PASS] Static checks, zero ads, idempotency, bash -n")
+    return text
+
+
+def build_sourceable_prefix(text: str) -> str:
+    """Return ip.sh up to just before the top-level execution lines at the bottom."""
+    marker = "\ngenerate_random_user_agent\n"
+    idx = text.rfind(marker)
+    if idx == -1:
+        raise AssertionError("Could not locate top-level entrypoint 'generate_random_user_agent' in ip.sh")
+    return text[:idx] + "\n"
+
+
+def verify_layout_and_json(text: str, bash_bin: str) -> None:
+    prefix = build_sourceable_prefix(text)
+
+    for lang in ("cn", "en"):
+        driver = prefix + f"""
+YY="{lang}"
+set_language
+tiktok=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
+disney=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
+netflix=([ustatus]="${{smedia[org]}}" [uregion]="  [JP]   " [utype]="${{smedia[dns]}}")
+youtube=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
+amazon=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
+chatgpt=([ustatus]="${{smedia[web]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
+reddit=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
+instagram_audio=([ustatus]="${{smedia[yes]}}" [uregion]="  [JP]   " [utype]="${{smedia[native]}}")
+meta=([ustatus]="${{smedia[cn]}}" [uregion]="  [CN]   " [utype]="${{smedia[nodata]}}")
+show_media
+"""
+        res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
+        if res.returncode != 0:
+            raise AssertionError(f"show_media ({lang}) failed:\n{res.stderr.decode('utf-8', 'replace')}")
+        out = res.stdout.decode("utf-8")
+        lines = [line.lstrip("\r") for line in out.splitlines()]
+        for lineno, line in enumerate(lines, start=1):
+            w = display_width(line)
+            if w > 72:
+                raise AssertionError(
+                    f"show_media ({lang}) line {lineno} exceeds 72 columns (width={w}): {ANSI_RE.sub('', line)!r}"
+                )
+        plain = "\n".join(ANSI_RE.sub("", l) for l in lines)
+        for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "ChatGPT", "Reddit", "InstagramAudio", "Meta"):
+            if token not in plain:
+                raise AssertionError(f"Missing service {token} in show_media ({lang})")
+        print(f"[PASS] Layout check ({lang}, max width={max(display_width(l) for l in lines)}/72):")
+        if lang == "cn":
+            for l in plain.splitlines():
+                print("  " + l)
+
+    # Verify show_ad produces zero output and ADLines=0
+    ad_driver = prefix + 'ADLines=99; show_ad; printf "%s" "$ADLines"'
+    ad_res = run_bash(bash_bin, ["-s"], stdin_data=ad_driver.encode("utf-8"))
+    if ad_res.returncode != 0 or ad_res.stdout != b"0" or ad_res.stderr != b"":
+        raise AssertionError(f"show_ad check failed: rc={ad_res.returncode} out={ad_res.stdout!r} err={ad_res.stderr!r}")
+    print("[PASS] show_ad no-op check (ADLines=0, 0 output)")
+
+    # Verify save_json produces valid JSON containing InstagramAudio and Meta (only if jq exists)
+    jq_check = run_bash(bash_bin, ["-c", "command -v jq >/dev/null 2>&1"])
+    if jq_check.returncode == 0:
+        json_driver = prefix + """
+YY="en"
+set_language
+ipjson='{"Head":{},"Info":{},"Type":{},"Score":{},"Factor":{},"Media":{},"Mail":{}}'
+IP="1.1.1.1"
+IPhide="1.1.*.*"
+tiktok=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
+disney=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
+netflix=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
+youtube=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
+amazon=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
+reddit=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
+instagram_audio=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
+meta=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
+chatgpt=([ustatus]="${smedia[yes]}" [uregion]="  [JP]   " [utype]="${smedia[native]}")
+smail[local]=0
+save_json
+printf '%s' "$ipjson"
+"""
+        jres = run_bash(bash_bin, ["-s"], stdin_data=json_driver.encode("utf-8"))
+        if jres.returncode != 0:
+            raise AssertionError(f"save_json failed:\n{jres.stderr.decode('utf-8', 'replace')}")
+        parsed = json.loads(jres.stdout.decode("utf-8"))
+        for key in ("Reddit", "InstagramAudio", "Meta"):
+            entry = parsed.get("Media", {}).get(key)
+            if not entry or entry.get("Status") != "Yes" or entry.get("Region") != "JP":
+                raise AssertionError(f"Invalid JSON Media.{key}: {entry!r}")
+        print("[PASS] save_json check (valid JSON with Reddit, InstagramAudio, Meta)")
+    else:
+        print("[SKIP] jq not installed locally; save_json will be verified in Linux CI")
+
+
+def verify_live_functions(text: str, bash_bin: str) -> None:
+    """Execute the real MediaUnlockTest_Reddit, InstagramAudio, and Meta functions against live endpoints."""
+    prefix = build_sourceable_prefix(text)
+    driver = prefix + """
+YY="en"
+set_language
+generate_random_user_agent
+show_progress_bar(){ :; }
+kill_progress_bar(){ :; }
+Check_DNS_1(){ echo 1; }
+Check_DNS_2(){ echo 1; }
+Check_DNS_3(){ echo 1; }
+MediaUnlockTest_Reddit 4
+MediaUnlockTest_InstagramAudio 4
+MediaUnlockTest_Meta 4
+printf 'REDDIT=%s|%s|%s\n' "$(clean_ansi "${reddit[ustatus]}")" "$(clean_ansi "${reddit[uregion]}")" "$(clean_ansi "${reddit[utype]}")"
+printf 'IGAUDIO=%s|%s|%s\n' "$(clean_ansi "${instagram_audio[ustatus]}")" "$(clean_ansi "${instagram_audio[uregion]}")" "$(clean_ansi "${instagram_audio[utype]}")"
+printf 'META=%s|%s|%s\n' "$(clean_ansi "${meta[ustatus]}")" "$(clean_ansi "${meta[uregion]}")" "$(clean_ansi "${meta[utype]}")"
+"""
+    res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
+    if res.returncode != 0:
+        raise AssertionError(f"Live probe execution failed:\n{res.stderr.decode('utf-8', 'replace')}")
+    out = res.stdout.decode("utf-8").strip()
+    print("[LIVE] Actual probe results:")
+    for line in out.splitlines():
+        print("  " + line)
+
+    results = {}
+    for line in out.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            results[k] = v.split("|")
+
+    # Meta MUST succeed with a valid 2-letter region or known status (not Failed)
+    meta_r = results.get("META", [])
+    if not meta_r or meta_r[0] not in ("Yes", "China", "Block"):
+        raise AssertionError(f"Live Meta check unexpected result: {meta_r}")
+    if meta_r[0] == "Yes" and not re.match(r"^\[[A-Z]{2}\]$", meta_r[1]):
+        raise AssertionError(f"Live Meta check missing 2-letter region: {meta_r}")
+
+    # Reddit MUST return a valid status (Yes / Block — note datacenter runners may legitimately be Blocked by Reddit)
+    reddit_r = results.get("REDDIT", [])
+    if not reddit_r or reddit_r[0] not in ("Yes", "Block"):
+        raise AssertionError(f"Live Reddit check unexpected result (curl error?): {reddit_r}")
+
+    # InstagramAudio: Yes / Block (warn only if datacenter IP hits login wall -> Failed)
+    ig_r = results.get("IGAUDIO", [])
+    if not ig_r or ig_r[0] not in ("Yes", "Block", "Failed"):
+        raise AssertionError(f"Live InstagramAudio check unexpected result: {ig_r}")
+    if ig_r[0] == "Failed":
+        print("[WARN] InstagramAudio returned Failed (likely datacenter IP login wall on runner)")
+
+    print("[PASS] Live function probe checks completed")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Verify patched ip.sh.")
+    parser.add_argument("script", type=Path, default=Path("ip.sh"), nargs="?")
+    parser.add_argument("--live", action="store_true", help="Run live network checks for Reddit, InstagramAudio, Meta")
+    args = parser.parse_args()
+
+    bash_bin = find_bash()
+    text = verify_static(args.script, bash_bin)
+    verify_layout_and_json(text, bash_bin)
+    if args.live:
+        verify_live_functions(text, bash_bin)
+    print("All IPQuality verifications passed!")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
