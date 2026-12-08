@@ -267,13 +267,13 @@ swarn[60]="错误：IPV6不可用！"
 sinfo[database]="正在检测IP数据库 "
 sinfo[media]="正在检测流媒体服务商 "
 sinfo[ai]="正在检测AI服务商 "
-sinfo[social]="正在检测社交服务商 "
+sinfo[social]="正在检测社交平台 "
 sinfo[mail]="正在连接邮件服务商 "
 sinfo[dnsbl]="正在检测黑名单数据库 "
 sinfo[ldatabase]=17
 sinfo[lmedia]=21
 sinfo[lai]=17
-sinfo[lsocial]=19
+sinfo[lsocial]=17
 sinfo[lmail]=19
 sinfo[ldnsbl]=21
 shead[title]="IP质量体检报告："
@@ -2550,9 +2550,10 @@ esac
 fi
 }
 _fmt_media_reg(){
-local raw="$1"
-local plain slot len pad left right color
+local raw="$1" stat_raw="$2"
+local plain stat_plain slot len pad left right color
 plain=$(clean_ansi "$raw")
+stat_plain=$(clean_ansi "$stat_raw")
 if [ "$YY" = "en" ];then slot=7;else slot=8;fi
 if [ -z "$plain" ];then
 printf '%*s' "$slot" ""
@@ -2574,11 +2575,16 @@ else
 left=$(((pad+1)/2))
 fi
 right=$((pad-left))
+case "$stat_plain" in
+"屏蔽"|"中国"|"禁会员"|"失败"|"Block"|"China"|"NoPrem."|"Failed")color="$Font_Red" ;;
+*)
 if [ "$plain" = "[CN]" ];then
 color="$Font_Red"
 else
 color="$Font_Green"
 fi
+;;
+esac
 printf '%*s%b%s%b%*s' "$left" "" "$color" "$plain" "$Font_Suffix" "$right" ""
 }
 _fmt_media_type(){
@@ -2603,9 +2609,9 @@ _fmt_media_row(){
 local lname="$1" lstat="$2" lreg="$3" ltype="$4"
 local rname="$5" rstat="$6" rreg="$7" rtype="$8"
 if [ "$YY" = "en" ];then
-echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix}$(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg") $(_fmt_media_type "$ltype")  ${Font_D}|${Font_Suffix}  ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix}$(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg") $(_fmt_media_type "$rtype")${Font_Suffix}\n"
+echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix}$(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg" "$lstat") $(_fmt_media_type "$ltype")  ${Font_D}|${Font_Suffix}  ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix}$(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg" "$rstat") $(_fmt_media_type "$rtype")${Font_Suffix}\n"
 else
-echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix} $(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg")$(_fmt_media_type "$ltype")   ${Font_D}|${Font_Suffix}   ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix} $(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg")$(_fmt_media_type "$rtype")${Font_Suffix}\n"
+echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix} $(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg" "$lstat")$(_fmt_media_type "$ltype")   ${Font_D}|${Font_Suffix}   ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix} $(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg" "$rstat")$(_fmt_media_type "$rtype")${Font_Suffix}\n"
 fi
 }
 show_media(){

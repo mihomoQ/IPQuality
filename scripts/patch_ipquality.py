@@ -759,9 +759,10 @@ esac
 fi
 }
 _fmt_media_reg(){
-local raw="$1"
-local plain slot len pad left right color
+local raw="$1" stat_raw="$2"
+local plain stat_plain slot len pad left right color
 plain=$(clean_ansi "$raw")
+stat_plain=$(clean_ansi "$stat_raw")
 if [ "$YY" = "en" ];then slot=7;else slot=8;fi
 if [ -z "$plain" ];then
 printf '%*s' "$slot" ""
@@ -783,11 +784,16 @@ else
 left=$(((pad+1)/2))
 fi
 right=$((pad-left))
+case "$stat_plain" in
+"屏蔽"|"中国"|"禁会员"|"失败"|"Block"|"China"|"NoPrem."|"Failed")color="$Font_Red" ;;
+*)
 if [ "$plain" = "[CN]" ];then
 color="$Font_Red"
 else
 color="$Font_Green"
 fi
+;;
+esac
 printf '%*s%b%s%b%*s' "$left" "" "$color" "$plain" "$Font_Suffix" "$right" ""
 }
 _fmt_media_type(){
@@ -812,9 +818,9 @@ _fmt_media_row(){
 local lname="$1" lstat="$2" lreg="$3" ltype="$4"
 local rname="$5" rstat="$6" rreg="$7" rtype="$8"
 if [ "$YY" = "en" ];then
-echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix}$(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg") $(_fmt_media_type "$ltype")  ${Font_D}|${Font_Suffix}  ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix}$(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg") $(_fmt_media_type "$rtype")${Font_Suffix}\n"
+echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix}$(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg" "$lstat") $(_fmt_media_type "$ltype")  ${Font_D}|${Font_Suffix}  ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix}$(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg" "$rstat") $(_fmt_media_type "$rtype")${Font_Suffix}\n"
 else
-echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix} $(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg")$(_fmt_media_type "$ltype")   ${Font_D}|${Font_Suffix}   ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix} $(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg")$(_fmt_media_type "$rtype")${Font_Suffix}\n"
+echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix} $(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg" "$lstat")$(_fmt_media_type "$ltype")   ${Font_D}|${Font_Suffix}   ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix} $(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg" "$rstat")$(_fmt_media_type "$rtype")${Font_Suffix}\n"
 fi
 }
 show_media(){
@@ -968,8 +974,8 @@ def patch_content(source: str) -> str:
             raise RuntimeError(f"Could not find sinfo anchor in ip.sh: {anchor.strip()}")
     text = text.replace(en_sinfo_ai, en_sinfo_ai + 'sinfo[social]="Checking social media "\n', 1)
     text = text.replace(en_sinfo_lai, en_sinfo_lai + "sinfo[lsocial]=22\n", 1)
-    text = text.replace(cn_sinfo_ai, cn_sinfo_ai + 'sinfo[social]="正在检测社交服务商 "\n', 1)
-    text = text.replace(cn_sinfo_lai, cn_sinfo_lai + "sinfo[lsocial]=19\n", 1)
+    text = text.replace(cn_sinfo_ai, cn_sinfo_ai + 'sinfo[social]="正在检测社交平台 "\n', 1)
+    text = text.replace(cn_sinfo_lai, cn_sinfo_lai + "sinfo[lsocial]=17\n", 1)
 
     # 1. Insert associative array declarations right after declare -A chatgpt
     if "declare -A chatgpt\n" not in text:

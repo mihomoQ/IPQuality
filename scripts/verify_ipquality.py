@@ -102,7 +102,7 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("AmazonPV empty-response Failed fix missing!")
     if 'smedia[v4only]' not in text or 'Back_Gray="\\033[100m"' not in text:
         raise AssertionError("IPv4-only dark-gray badge support missing!")
-    if 'sinfo[social]="正在检测社交服务商 "' not in text or 'sinfo[social]="Checking social media "' not in text:
+    if 'sinfo[social]="正在检测社交平台 "' not in text or 'sinfo[social]="Checking social media "' not in text:
         raise AssertionError("Social progress bar labels missing!")
     if 'signup/public/v1/account?validate=1' not in text:
         raise AssertionError("Spotify validate=1 GET endpoint missing!")
@@ -139,7 +139,7 @@ netflix=([ustatus]="${{smedia[org]}}" [uregion]="  [US]   " [utype]="${{smedia[d
 youtube=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 amazon=([ustatus]="${{smedia[v4only]}}" [uregion]="${{smedia[nodata]}}" [utype]="${{smedia[nodata]}}")
 chatgpt=([ustatus]="${{smedia[web]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
-reddit=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+reddit=([ustatus]="${{smedia[no]}}" [uregion]="  [HK]   " [utype]="${{smedia[nodata]}}")
 instagram_audio=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
 meta=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
 spotify=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
@@ -151,9 +151,11 @@ show_media
             raise AssertionError(f"show_media ({lang}) failed:\n{res.stderr.decode('utf-8', 'replace')}")
         out = res.stdout.decode("utf-8")
 
-        # Verify red ANSI escape wraps [CN], type/v4only badges carry background colors, and divider '|' sits at col 35
+        # Verify red ANSI escape wraps [CN] and blocked region [HK], while unlocked [HK] stays green
         if "\x1b[31m[CN]\x1b[0m" not in out:
             raise AssertionError(f"Expected red [CN] ANSI sequence in show_media ({lang}) output")
+        if "\x1b[31m[HK]\x1b[0m" not in out or "\x1b[32m[HK]\x1b[0m" not in out:
+            raise AssertionError(f"Expected red [HK] for Block and green [HK] for Yes in show_media ({lang}) output")
         if lang == "cn":
             if "\x1b[42m\x1b[37m 原生 \x1b[0m" not in out or "\x1b[43m\x1b[37m DNS \x1b[0m" not in out:
                 raise AssertionError("Expected green 原生 and yellow DNS background badges in cn show_media")
