@@ -304,10 +304,15 @@ curl(){ printf '{"region":"sg-tiktok"}\n{"idc":"my3","region":"ALISG"}\n{"__DEFA
 MediaUnlockTest_TikTok 4
 printf 'TT_APP_CTX=%s|%s\n' "$(clean_ansi "${tiktok[ustatus]}")" "$(clean_ansi "${tiktok[uregion]}")"
 
-# 6g. TikTok HK redirect to /hk/notfound -> Block
+# 6g. TikTok HK redirect to /hk/notfound -> Block|[HK]
 curl(){ printf 'Not Found\n200\nhttps://www.tiktok.com/hk/notfound'; return 0; }
 MediaUnlockTest_TikTok 4
-printf 'TT_HK_BLOCK=%s\n' "$(clean_ansi "${tiktok[ustatus]}")"
+printf 'TT_HK_BLOCK=%s|%s\n' "$(clean_ansi "${tiktok[ustatus]}")" "$(clean_ansi "${tiktok[uregion]}")"
+
+# 6h. TikTok HK redirect to /hk/about -> Block|[HK]
+curl(){ printf 'We have discontinued operating TikTok in Hong Kong.\n200\nhttps://www.tiktok.com/hk/about'; return 0; }
+MediaUnlockTest_TikTok 4
+printf 'TT_HK_ABOUT=%s|%s\n' "$(clean_ansi "${tiktok[ustatus]}")" "$(clean_ansi "${tiktok[uregion]}")"
 
 # 7. Spotify validate=1 US launched -> Yes|[US]|Native
 curl(){ printf '{"status":1,"country":"US","is_country_launched":true,"allowed_calling_codes":[{"country_code":"AE"}]}\n200'; }
@@ -350,7 +355,8 @@ printf 'SP_ERR=%s\n' "$(clean_ansi "${spotify[ustatus]}")"
         "AMZ_V6_DNS64_OK": "Yes|[US]",
         "TT_V6_NOAAAA": "v4Only",
         "TT_APP_CTX": "Yes|[JP]",
-        "TT_HK_BLOCK": "Block",
+        "TT_HK_BLOCK": "Block|[HK]",
+        "TT_HK_ABOUT": "Block|[HK]",
         "SP_US": "Yes|[US]|Native",
         "SP_CN": "China|[CN]|RED",
         "SP_RU": "Block|[RU]",

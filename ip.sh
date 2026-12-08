@@ -1329,7 +1329,7 @@ local checkunlockurl="tiktok.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local raw rc http_code effective_url Ftmpresult FRegion="" saw_blocked=0
+local raw rc http_code effective_url Ftmpresult FRegion="" saw_blocked=0 blocked_region=""
 raw=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 --write-out '\n%{http_code}\n%{url_effective}' "https://www.tiktok.com/" 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]||[[ -z $raw || $raw == "curl"* ]];then
@@ -1345,7 +1345,10 @@ fi
 effective_url=$(printf '%s' "$raw"|tail -n 1|tr -d '\r')
 http_code=$(printf '%s' "$raw"|tail -n 2|head -n 1|tr -d '\r')
 Ftmpresult=$(printf '%s' "$raw"|sed '$d'|sed '$d')
-if [[ "$effective_url" == *"/notfound"* ]]||[ "$http_code" = "451" ]||[ "$http_code" = "403" ];then
+if [[ "$effective_url" == *"/hk/about"* ]]||[[ "$effective_url" == *"/hk/notfound"* ]]||grep -q "discontinued operating TikTok in Hong Kong" <<<"$Ftmpresult";then
+saw_blocked=1
+blocked_region="HK"
+elif [[ "$effective_url" == *"/notfound"* ]]||[ "$http_code" = "451" ]||[ "$http_code" = "403" ];then
 saw_blocked=1
 else
 FRegion=$(_extract_tiktok_region "$Ftmpresult")
@@ -1357,7 +1360,10 @@ if [ "$rc" -eq 0 ]&&[[ -n $raw && $raw != "curl"* ]];then
 effective_url=$(printf '%s' "$raw"|tail -n 1|tr -d '\r')
 http_code=$(printf '%s' "$raw"|tail -n 2|head -n 1|tr -d '\r')
 Ftmpresult=$(printf '%s' "$raw"|sed '$d'|sed '$d')
-if [[ "$effective_url" == *"/notfound"* ]]||[ "$http_code" = "451" ]||[ "$http_code" = "403" ];then
+if [[ "$effective_url" == *"/hk/about"* ]]||[[ "$effective_url" == *"/hk/notfound"* ]]||grep -q "discontinued operating TikTok in Hong Kong" <<<"$Ftmpresult";then
+saw_blocked=1
+blocked_region="HK"
+elif [[ "$effective_url" == *"/notfound"* ]]||[ "$http_code" = "451" ]||[ "$http_code" = "403" ];then
 saw_blocked=1
 else
 FRegion=$(_extract_tiktok_region "$Ftmpresult")
@@ -1366,7 +1372,11 @@ fi
 fi
 if [ "$saw_blocked" -eq 1 ];then
 tiktok[ustatus]="${smedia[no]}"
+if [ -n "$blocked_region" ];then
+tiktok[uregion]="  [$blocked_region]   "
+else
 tiktok[uregion]="${smedia[nodata]}"
+fi
 tiktok[utype]="${smedia[nodata]}"
 return
 fi
