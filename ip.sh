@@ -139,11 +139,13 @@ swarn[60]="ERROR: IPv6 is not available!"
 sinfo[database]="Checking IP database "
 sinfo[media]="Checking stream media "
 sinfo[ai]="Checking AI provider "
+sinfo[social]="Checking social media "
 sinfo[mail]="Connecting Email server "
 sinfo[dnsbl]="Checking Blacklist database "
 sinfo[ldatabase]=21
 sinfo[lmedia]=22
 sinfo[lai]=21
+sinfo[lsocial]=22
 sinfo[lmail]=24
 sinfo[ldnsbl]=28
 shead[title]="IP QUALITY CHECK REPORT: "
@@ -265,11 +267,13 @@ swarn[60]="错误：IPV6不可用！"
 sinfo[database]="正在检测IP数据库 "
 sinfo[media]="正在检测流媒体服务商 "
 sinfo[ai]="正在检测AI服务商 "
+sinfo[social]="正在检测社交服务商 "
 sinfo[mail]="正在连接邮件服务商 "
 sinfo[dnsbl]="正在检测黑名单数据库 "
 sinfo[ldatabase]=17
 sinfo[lmedia]=21
 sinfo[lai]=17
+sinfo[lsocial]=19
 sinfo[lmail]=19
 sinfo[ldnsbl]=21
 shead[title]="IP质量体检报告："
@@ -1724,9 +1728,9 @@ return
 fi
 }
 function MediaUnlockTest_Reddit(){
-local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Reddit $Font_Suffix"
-((ibar_step+=3))
-show_progress_bar "$temp_info" $((40-7-${sinfo[lmedia]}))&
+local temp_info="$Font_Cyan$Font_B${sinfo[social]}${Font_I}Reddit $Font_Suffix"
+((ibar_step+=2))
+show_progress_bar "$temp_info" $((40-7-${sinfo[lsocial]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 reddit=()
@@ -1787,9 +1791,9 @@ reddit[utype]="${smedia[nodata]}"
 esac
 }
 function MediaUnlockTest_InstagramAudio(){
-local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}IGAudio $Font_Suffix"
-((ibar_step+=3))
-show_progress_bar "$temp_info" $((40-8-${sinfo[lmedia]}))&
+local temp_info="$Font_Cyan$Font_B${sinfo[social]}${Font_I}IGAudio $Font_Suffix"
+((ibar_step+=2))
+show_progress_bar "$temp_info" $((40-8-${sinfo[lsocial]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 instagram_audio=()
@@ -1885,9 +1889,9 @@ instagram_audio[utype]="${smedia[nodata]}"
 fi
 }
 function MediaUnlockTest_Meta(){
-local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Meta $Font_Suffix"
-((ibar_step+=3))
-show_progress_bar "$temp_info" $((40-5-${sinfo[lmedia]}))&
+local temp_info="$Font_Cyan$Font_B${sinfo[social]}${Font_I}Meta $Font_Suffix"
+((ibar_step+=2))
+show_progress_bar "$temp_info" $((40-5-${sinfo[lsocial]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 meta=()
@@ -1946,7 +1950,7 @@ fi
 }
 function MediaUnlockTest_Spotify(){
 local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Spotify $Font_Suffix"
-((ibar_step+=3))
+((ibar_step+=2))
 show_progress_bar "$temp_info" $((40-8-${sinfo[lmedia]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN

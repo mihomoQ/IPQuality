@@ -444,9 +444,9 @@ netflix[utype]="${smedia[nodata]}"
 }"""
 
 NEW_MEDIA_FUNCS = r"""function MediaUnlockTest_Reddit(){
-local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Reddit $Font_Suffix"
-((ibar_step+=3))
-show_progress_bar "$temp_info" $((40-7-${sinfo[lmedia]}))&
+local temp_info="$Font_Cyan$Font_B${sinfo[social]}${Font_I}Reddit $Font_Suffix"
+((ibar_step+=2))
+show_progress_bar "$temp_info" $((40-7-${sinfo[lsocial]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 reddit=()
@@ -507,9 +507,9 @@ reddit[utype]="${smedia[nodata]}"
 esac
 }
 function MediaUnlockTest_InstagramAudio(){
-local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}IGAudio $Font_Suffix"
-((ibar_step+=3))
-show_progress_bar "$temp_info" $((40-8-${sinfo[lmedia]}))&
+local temp_info="$Font_Cyan$Font_B${sinfo[social]}${Font_I}IGAudio $Font_Suffix"
+((ibar_step+=2))
+show_progress_bar "$temp_info" $((40-8-${sinfo[lsocial]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 instagram_audio=()
@@ -605,9 +605,9 @@ instagram_audio[utype]="${smedia[nodata]}"
 fi
 }
 function MediaUnlockTest_Meta(){
-local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Meta $Font_Suffix"
-((ibar_step+=3))
-show_progress_bar "$temp_info" $((40-5-${sinfo[lmedia]}))&
+local temp_info="$Font_Cyan$Font_B${sinfo[social]}${Font_I}Meta $Font_Suffix"
+((ibar_step+=2))
+show_progress_bar "$temp_info" $((40-5-${sinfo[lsocial]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 meta=()
@@ -666,7 +666,7 @@ fi
 }
 function MediaUnlockTest_Spotify(){
 local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Spotify $Font_Suffix"
-((ibar_step+=3))
+((ibar_step+=2))
 show_progress_bar "$temp_info" $((40-8-${sinfo[lmedia]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
@@ -896,6 +896,7 @@ def patch_content(source: str) -> str:
         text = remove_bash_function_if_present(text, fn)
     text = re.sub(r'^Back_Gray="\\033\[100m"\n', "", text, flags=re.MULTILINE)
     text = re.sub(r"^smedia\[v4only\]=.*\n", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^sinfo\[l?social\]=.*\n", "", text, flags=re.MULTILINE)
     text = re.sub(r"^declare -A (?:instagram_audio|meta|spotify)\n", "", text, flags=re.MULTILINE)
     text = re.sub(r"^MediaUnlockTest_(?:InstagramAudio|Meta|Spotify) \$2\n", "", text, flags=re.MULTILINE)
     text = re.sub(
@@ -956,6 +957,19 @@ def patch_content(source: str) -> str:
         raise RuntimeError("Could not find smedia[idc] anchors in ip.sh")
     text = text.replace(en_idc, en_idc + 'smedia[v4only]=" $Back_Gray$Font_White v4Only $Font_Suffix"\n', 1)
     text = text.replace(cn_idc, cn_idc + 'smedia[v4only]="$Back_Gray$Font_White 仅IPv4 $Font_Suffix"\n', 1)
+
+    # 0c. Define social platform progress labels (EN/CN) for Reddit, IGAudio, Meta
+    en_sinfo_ai = 'sinfo[ai]="Checking AI provider "\n'
+    en_sinfo_lai = "sinfo[lai]=21\n"
+    cn_sinfo_ai = 'sinfo[ai]="正在检测AI服务商 "\n'
+    cn_sinfo_lai = "sinfo[lai]=17\n"
+    for anchor in (en_sinfo_ai, en_sinfo_lai, cn_sinfo_ai, cn_sinfo_lai):
+        if anchor not in text:
+            raise RuntimeError(f"Could not find sinfo anchor in ip.sh: {anchor.strip()}")
+    text = text.replace(en_sinfo_ai, en_sinfo_ai + 'sinfo[social]="Checking social media "\n', 1)
+    text = text.replace(en_sinfo_lai, en_sinfo_lai + "sinfo[lsocial]=22\n", 1)
+    text = text.replace(cn_sinfo_ai, cn_sinfo_ai + 'sinfo[social]="正在检测社交服务商 "\n', 1)
+    text = text.replace(cn_sinfo_lai, cn_sinfo_lai + "sinfo[lsocial]=19\n", 1)
 
     # 1. Insert associative array declarations right after declare -A chatgpt
     if "declare -A chatgpt\n" not in text:

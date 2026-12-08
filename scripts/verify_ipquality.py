@@ -102,6 +102,8 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("AmazonPV empty-response Failed fix missing!")
     if 'smedia[v4only]' not in text or 'Back_Gray="\\033[100m"' not in text:
         raise AssertionError("IPv4-only dark-gray badge support missing!")
+    if 'sinfo[social]="正在检测社交服务商 "' not in text or 'sinfo[social]="Checking social media "' not in text:
+        raise AssertionError("Social progress bar labels missing!")
     if 'signup/public/v1/account?validate=1' not in text:
         raise AssertionError("Spotify validate=1 GET endpoint missing!")
 
