@@ -293,16 +293,21 @@ curl(){ printf '{"currentTerritory":"US"}'; return 0; }
 MediaUnlockTest_PrimeVideo_Region 6
 printf 'AMZ_V6_DNS64_OK=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
 
-# 6e. TikTok IPv6 no AAAA (curl rc=6) -> v4 Only
+# 6e. TikTok IPv6 no AAAA (curl rc=6) -> v4Only
 curl(){ echo "curl: (6) Could not resolve host: www.tiktok.com"; return 6; }
 dig(){ :; }
 MediaUnlockTest_TikTok 6
 printf 'TT_V6_NOAAAA=%s\n' "$(clean_ansi "${tiktok[ustatus]}")"
 
-# 6f. TikTok IPv6 with DNS64 working -> Yes|[ALISG]
-curl(){ printf '{"region":"ALISG"}'; return 0; }
-MediaUnlockTest_TikTok 6
-printf 'TT_V6_DNS64_OK=%s|%s\n' "$(clean_ansi "${tiktok[ustatus]}")" "$(clean_ansi "${tiktok[uregion]}")"
+# 6f. TikTok HTML containing cluster sg-tiktok & ALISG before webapp.app-context JP -> Yes|[JP] (NOT sg-tik / ALISG!)
+curl(){ printf '{"region":"sg-tiktok"}\n{"idc":"my3","region":"ALISG"}\n{"__DEFAULT_SCOPE__":{"webapp.app-context":{"language":"en","region":"JP","appId":1180}}}\n200\nhttps://www.tiktok.com/explore'; return 0; }
+MediaUnlockTest_TikTok 4
+printf 'TT_APP_CTX=%s|%s\n' "$(clean_ansi "${tiktok[ustatus]}")" "$(clean_ansi "${tiktok[uregion]}")"
+
+# 6g. TikTok HK redirect to /hk/notfound -> Block
+curl(){ printf 'Not Found\n200\nhttps://www.tiktok.com/hk/notfound'; return 0; }
+MediaUnlockTest_TikTok 4
+printf 'TT_HK_BLOCK=%s\n' "$(clean_ansi "${tiktok[ustatus]}")"
 
 # 7. Spotify validate=1 US launched -> Yes|[US]|Native
 curl(){ printf '{"status":1,"country":"US","is_country_launched":true,"allowed_calling_codes":[{"country_code":"AE"}]}\n200'; }
@@ -344,7 +349,8 @@ printf 'SP_ERR=%s\n' "$(clean_ansi "${spotify[ustatus]}")"
         "AMZ_V6_DNS64_TIMEOUT": "Failed",
         "AMZ_V6_DNS64_OK": "Yes|[US]",
         "TT_V6_NOAAAA": "v4Only",
-        "TT_V6_DNS64_OK": "Yes|[ALISG]",
+        "TT_APP_CTX": "Yes|[JP]",
+        "TT_HK_BLOCK": "Block",
         "SP_US": "Yes|[US]|Native",
         "SP_CN": "China|[CN]|RED",
         "SP_RU": "Block|[RU]",
@@ -368,10 +374,12 @@ kill_progress_bar(){ :; }
 Check_DNS_1(){ echo 1; }
 Check_DNS_2(){ echo 1; }
 Check_DNS_3(){ echo 1; }
+MediaUnlockTest_TikTok 4
 MediaUnlockTest_Reddit 4
 MediaUnlockTest_InstagramAudio 4
 MediaUnlockTest_Meta 4
 MediaUnlockTest_Spotify 4
+printf 'TIKTOK=%s|%s|%s\n' "$(clean_ansi "${tiktok[ustatus]}")" "$(clean_ansi "${tiktok[uregion]}")" "$(clean_ansi "${tiktok[utype]}")"
 printf 'REDDIT=%s|%s|%s\n' "$(clean_ansi "${reddit[ustatus]}")" "$(clean_ansi "${reddit[uregion]}")" "$(clean_ansi "${reddit[utype]}")"
 printf 'IGAUDIO=%s|%s|%s\n' "$(clean_ansi "${instagram_audio[ustatus]}")" "$(clean_ansi "${instagram_audio[uregion]}")" "$(clean_ansi "${instagram_audio[utype]}")"
 printf 'META=%s|%s|%s\n' "$(clean_ansi "${meta[ustatus]}")" "$(clean_ansi "${meta[uregion]}")" "$(clean_ansi "${meta[utype]}")"
@@ -390,6 +398,12 @@ printf 'SPOTIFY=%s|%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi 
         if "=" in line:
             k, v = line.split("=", 1)
             results[k] = v.split("|")
+
+    tt_r = results.get("TIKTOK", [])
+    if not tt_r or tt_r[0] not in ("Yes", "IDC", "Block", "China"):
+        raise AssertionError(f"Live TikTok check unexpected result: {tt_r}")
+    if tt_r[0] in ("Yes", "IDC") and not re.match(r"^\[[A-Z]{2}\]$", tt_r[1]):
+        raise AssertionError(f"Live TikTok check must return 2-letter ISO region (not sg-tik/ALISG): {tt_r}")
 
     meta_r = results.get("META", [])
     if not meta_r or meta_r[0] not in ("Yes", "China", "Block"):

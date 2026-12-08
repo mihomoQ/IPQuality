@@ -1312,6 +1312,12 @@ shift
 done
 echo "${smedia[native]}"
 }
+_extract_tiktok_region(){
+local r
+r=$(grep -oE '"webapp\.app-context":\{[^}]*"region":"[A-Za-z]{2}"' <<<"$1"|head -n 1|sed -E 's/.*"region":"([A-Za-z]{2})".*/\1/')
+[[ -z $r ]]&&r=$(grep -oE '"region":"[A-Z]{2}"' <<<"$1"|tail -n 1|sed -E 's/.*"region":"([A-Z]{2})".*/\1/')
+printf '%s' "${r^^}"
+}
 function MediaUnlockTest_TikTok(){
 local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}TikTok $Font_Suffix"
 ((ibar_step+=3))
@@ -1323,12 +1329,11 @@ local checkunlockurl="tiktok.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local Ftmpresult rc
-Ftmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 "https://www.tiktok.com/" 2>&1)
+local raw rc http_code effective_url Ftmpresult FRegion="" saw_blocked=0
+raw=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 --write-out '\n%{http_code}\n%{url_effective}' "https://www.tiktok.com/" 2>&1)
 rc=$?
-[[ $Ftmpresult == *"Please wait..."* ]]&&{ Ftmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 "https://www.tiktok.com/explore" 2>&1); rc=$?; }
-if [ "$rc" -ne 0 ]||[[ -z $Ftmpresult || $Ftmpresult == "curl"* ]];then
-if [ "$1" = "6" ]&&{ [ "$rc" -eq 6 ]||[[ "$Ftmpresult" == *"Could not resolve host"* ]]||[ -z "$(dig AAAA www.tiktok.com +short 2>/dev/null|grep -m1 ':')" ]; };then
+if [ "$rc" -ne 0 ]||[[ -z $raw || $raw == "curl"* ]];then
+if [ "$1" = "6" ]&&{ [ "$rc" -eq 6 ]||[[ "$raw" == *"Could not resolve host"* ]]||[ -z "$(dig AAAA www.tiktok.com +short 2>/dev/null|grep -m1 ':')" ]; };then
 tiktok[ustatus]="${smedia[v4only]}"
 else
 tiktok[ustatus]="${smedia[bad]}"
@@ -1337,29 +1342,63 @@ tiktok[uregion]="${smedia[nodata]}"
 tiktok[utype]="${smedia[nodata]}"
 return
 fi
-local FRegion=$(printf '%s' "$Ftmpresult"|grep '"region":'|sed 's/.*"region"//'|cut -f2 -d'"'|head -n1)
-if [ -n "$FRegion" ];then
-tiktok[ustatus]="${smedia[yes]}"
-local ttpadding=$((7-${#FRegion}))
-((ttpadding<0))&&ttpadding=0
-local ttleft=$((ttpadding/2))
-local ttright=$((ttpadding-ttleft))
-tiktok[uregion]="$(printf "%*s%s%*s" "$ttleft" "" "[$FRegion]" "$ttright" "")"
-tiktok[utype]="$resultunlocktype"
+effective_url=$(printf '%s' "$raw"|tail -n 1|tr -d '\r')
+http_code=$(printf '%s' "$raw"|tail -n 2|head -n 1|tr -d '\r')
+Ftmpresult=$(printf '%s' "$raw"|sed '$d'|sed '$d')
+if [[ "$effective_url" == *"/notfound"* ]]||[ "$http_code" = "451" ]||[ "$http_code" = "403" ];then
+saw_blocked=1
+else
+FRegion=$(_extract_tiktok_region "$Ftmpresult")
+fi
+if [ -z "$FRegion" ]&&[ "$saw_blocked" -eq 0 ];then
+raw=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 --write-out '\n%{http_code}\n%{url_effective}' "https://www.tiktok.com/explore" 2>&1)
+rc=$?
+if [ "$rc" -eq 0 ]&&[[ -n $raw && $raw != "curl"* ]];then
+effective_url=$(printf '%s' "$raw"|tail -n 1|tr -d '\r')
+http_code=$(printf '%s' "$raw"|tail -n 2|head -n 1|tr -d '\r')
+Ftmpresult=$(printf '%s' "$raw"|sed '$d'|sed '$d')
+if [[ "$effective_url" == *"/notfound"* ]]||[ "$http_code" = "451" ]||[ "$http_code" = "403" ];then
+saw_blocked=1
+else
+FRegion=$(_extract_tiktok_region "$Ftmpresult")
+fi
+fi
+fi
+if [ "$saw_blocked" -eq 1 ];then
+tiktok[ustatus]="${smedia[no]}"
+tiktok[uregion]="${smedia[nodata]}"
+tiktok[utype]="${smedia[nodata]}"
 return
 fi
-local STmpresult
-STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com" 2>/dev/null|gunzip 2>/dev/null)
-[[ $STmpresult == *"Please wait..."* ]]&&STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com/explore" 2>/dev/null|gunzip 2>/dev/null)
-local SRegion=$(printf '%s' "$STmpresult"|grep '"region":'|sed 's/.*"region"//'|cut -f2 -d'"'|head -n1)
-if [ -n "$SRegion" ];then
-tiktok[ustatus]="${smedia[idc]}"
-local ttpadding=$((7-${#SRegion}))
-((ttpadding<0))&&ttpadding=0
-local ttleft=$((ttpadding/2))
-local ttright=$((ttpadding-ttleft))
-tiktok[uregion]="$(printf "%*s%s%*s" "$ttleft" "" "[$SRegion]" "$ttright" "")"
+if [ -n "$FRegion" ];then
+if [ "$FRegion" = "CN" ];then
+tiktok[ustatus]="${smedia[cn]}"
+tiktok[uregion]="  $Font_Red[CN]$Font_Green   "
+tiktok[utype]="${smedia[nodata]}"
+else
+tiktok[ustatus]="${smedia[yes]}"
+tiktok[uregion]="  [$FRegion]   "
 tiktok[utype]="$resultunlocktype"
+fi
+return
+fi
+local STmpresult SRegion=""
+STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com/" 2>/dev/null|gunzip 2>/dev/null)
+SRegion=$(_extract_tiktok_region "$STmpresult")
+if [ -z "$SRegion" ];then
+STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com/explore" 2>/dev/null|gunzip 2>/dev/null)
+SRegion=$(_extract_tiktok_region "$STmpresult")
+fi
+if [ -n "$SRegion" ];then
+if [ "$SRegion" = "CN" ];then
+tiktok[ustatus]="${smedia[cn]}"
+tiktok[uregion]="  $Font_Red[CN]$Font_Green   "
+tiktok[utype]="${smedia[nodata]}"
+else
+tiktok[ustatus]="${smedia[idc]}"
+tiktok[uregion]="  [$SRegion]   "
+tiktok[utype]="$resultunlocktype"
+fi
 return
 else
 tiktok[ustatus]="${smedia[bad]}"
@@ -2790,7 +2829,7 @@ media_updates+=".Media |= . * { ChatGPT: { Status: \"$(clean_ansi "${chatgpt[ust
 media_updates+=".Media |= . * { InstagramAudio: { Status: \"$(clean_ansi "${instagram_audio[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { Meta: { Status: \"$(clean_ansi "${meta[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { Spotify: { Status: \"$(clean_ansi "${spotify[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { TikTok: { Region: \"$(clean_ansi "${tiktok[uregion]//[][]/}")\" } } | "
+media_updates+=".Media |= . * { TikTok: { Region: \"$(clean_ansi "${tiktok[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { DisneyPlus: { Region: \"$(clean_ansi "${disney[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { Netflix: { Region: \"$(clean_ansi "${netflix[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { Youtube: { Region: \"$(clean_ansi "${youtube[uregion]}"|tr -d '[]')\" } } | "
