@@ -370,34 +370,98 @@ spotify[utype]="${smedia[nodata]}"
 fi
 }"""
 
-NEW_SHOW_MEDIA = r"""_fmt_media_reg(){
+NEW_SHOW_MEDIA = r"""_fmt_media_stat(){
 local raw="$1"
 local plain
 plain=$(clean_ansi "$raw")
-if [ -z "$plain" ];then
-printf '    '
-elif [ "$plain" = "[CN]" ];then
-printf '%b' "${Font_Red}[CN]${Font_Suffix}"
+if [ "$YY" = "en" ];then
+case "$plain" in
+"Yes")printf '%b' "  ${Back_Green}${Font_White} Yes ${Font_Suffix}  " ;;
+"IDC")printf '%b' "  ${Back_Yellow}${Font_White} IDC ${Font_Suffix}  " ;;
+"Block")printf '%b' " ${Back_Red}${Font_White} Block ${Font_Suffix} " ;;
+"China")printf '%b' " ${Back_Red}${Font_White} China ${Font_Suffix} " ;;
+"Failed")printf '%b' " ${Back_Red}${Font_White} Failed ${Font_Suffix}" ;;
+"NF.Only")printf '%b' "${Back_Yellow}${Font_White} NF.Only ${Font_Suffix}" ;;
+"WebOnly")printf '%b' "${Back_Yellow}${Font_White} WebOnly ${Font_Suffix}" ;;
+"APPOnly")printf '%b' "${Back_Yellow}${Font_White} APPOnly ${Font_Suffix}" ;;
+"Pending")printf '%b' "${Back_Yellow}${Font_White} Pending ${Font_Suffix}" ;;
+"NoPrem.")printf '%b' "${Back_Red}${Font_White} NoPrem. ${Font_Suffix}" ;;
+*)printf '         ' ;;
+esac
 else
-printf '%b%-4s%b' "$Font_Green" "$plain" "$Font_Suffix"
+case "$plain" in
+"解锁")printf '%b' " ${Back_Green}${Font_White} 解锁 ${Font_Suffix} " ;;
+"屏蔽")printf '%b' " ${Back_Red}${Font_White} 屏蔽 ${Font_Suffix} " ;;
+"失败")printf '%b' " ${Back_Red}${Font_White} 失败 ${Font_Suffix} " ;;
+"中国")printf '%b' " ${Back_Red}${Font_White} 中国 ${Font_Suffix} " ;;
+"机房")printf '%b' " ${Back_Yellow}${Font_White} 机房 ${Font_Suffix} " ;;
+"仅自制")printf '%b' "${Back_Yellow}${Font_White} 仅自制 ${Font_Suffix}" ;;
+"仅网页")printf '%b' "${Back_Yellow}${Font_White} 仅网页 ${Font_Suffix}" ;;
+"禁会员")printf '%b' "${Back_Red}${Font_White} 禁会员 ${Font_Suffix}" ;;
+"待支持")printf '%b' "${Back_Yellow}${Font_White} 待支持 ${Font_Suffix}" ;;
+"仅APP")printf '%b' " ${Back_Yellow}${Font_White} 仅APP ${Font_Suffix}" ;;
+*)printf '        ' ;;
+esac
 fi
+}
+_fmt_media_reg(){
+local raw="$1"
+local plain slot len pad left right color
+plain=$(clean_ansi "$raw")
+if [ "$YY" = "en" ];then slot=7;else slot=8;fi
+if [ -z "$plain" ];then
+printf '%*s' "$slot" ""
+return
+fi
+len=${#plain}
+if [ "$len" -gt "$slot" ];then
+if [[ "$plain" == \[*\] ]];then
+plain="[${plain:1:$((slot-2))}]"
+else
+plain="${plain:0:$slot}"
+fi
+len=${#plain}
+fi
+pad=$((slot-len))
+if [ "$YY" = "en" ];then
+left=$((pad/2))
+else
+left=$(((pad+1)/2))
+fi
+right=$((pad-left))
+if [ "$plain" = "[CN]" ];then
+color="$Font_Red"
+else
+color="$Font_Green"
+fi
+printf '%*s%b%s%b%*s' "$left" "" "$color" "$plain" "$Font_Suffix" "$right" ""
 }
 _fmt_media_type(){
 local raw="$1"
 local plain
 plain=$(clean_ansi "$raw")
+if [ "$YY" = "en" ];then
 case "$plain" in
-"原生")printf '%b原生%b  ' "$Font_Green" "$Font_Suffix" ;;
-"DNS")printf '%bDNS%b   ' "$Font_Yellow" "$Font_Suffix" ;;
-"Native")printf '%bNative%b' "$Font_Green" "$Font_Suffix" ;;
-"ViaDNS")printf '%bViaDNS%b' "$Font_Yellow" "$Font_Suffix" ;;
-*)printf '      ' ;;
+"Native")printf '%b' "${Back_Green}${Font_White} Native ${Font_Suffix}" ;;
+"ViaDNS")printf '%b' "${Back_Yellow}${Font_White} ViaDNS ${Font_Suffix}" ;;
+*)printf '        ' ;;
 esac
+else
+case "$plain" in
+"原生")printf '%b' " ${Back_Green}${Font_White} 原生 ${Font_Suffix}" ;;
+"DNS")printf '%b' " ${Back_Yellow}${Font_White} DNS ${Font_Suffix} " ;;
+*)printf '       ' ;;
+esac
+fi
 }
 _fmt_media_row(){
 local lname="$1" lstat="$2" lreg="$3" ltype="$4"
 local rname="$5" rstat="$6" rreg="$7" rtype="$8"
-echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-9s' "$lname")${Font_Suffix}${lstat} $(_fmt_media_reg "$lreg")  $(_fmt_media_type "$ltype")    ${Font_D}|${Font_Suffix}    ${Font_Cyan}${Font_I}$(printf '%-9s' "$rname")${Font_Suffix}${rstat} $(_fmt_media_reg "$rreg")  $(_fmt_media_type "$rtype")${Font_Suffix}\n"
+if [ "$YY" = "en" ];then
+echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix}$(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg") $(_fmt_media_type "$ltype")  ${Font_D}|${Font_Suffix}  ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix}$(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg") $(_fmt_media_type "$rtype")${Font_Suffix}\n"
+else
+echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix} $(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg")$(_fmt_media_type "$ltype")   ${Font_D}|${Font_Suffix}   ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix} $(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg")$(_fmt_media_type "$rtype")${Font_Suffix}\n"
+fi
 }
 show_media(){
 echo -ne "\r${smedia[title]}\n"
@@ -469,6 +533,7 @@ def patch_content(source: str) -> str:
         "MediaUnlockTest_InstagramAudio",
         "MediaUnlockTest_Meta",
         "MediaUnlockTest_Spotify",
+        "_fmt_media_stat",
         "_fmt_media_reg",
         "_fmt_media_type",
         "_fmt_media_row",

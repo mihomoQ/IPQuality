@@ -129,8 +129,8 @@ YY="{lang}"
 set_language
 IP="68.77.1.1"
 IPhide="68.77.*.*"
-tiktok=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
-disney=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+tiktok=([ustatus]="${{smedia[yes]}}" [uregion]=" [ALISG] " [utype]="${{smedia[dns]}}")
+disney=([ustatus]="${{smedia[yes]}}" [uregion]="  [HK]   " [utype]="${{smedia[dns]}}")
 netflix=([ustatus]="${{smedia[org]}}" [uregion]="  [US]   " [utype]="${{smedia[dns]}}")
 youtube=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 amazon=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
@@ -147,9 +147,15 @@ show_media
             raise AssertionError(f"show_media ({lang}) failed:\n{res.stderr.decode('utf-8', 'replace')}")
         out = res.stdout.decode("utf-8")
 
-        # Verify red ANSI escape wraps [CN] and center divider '|' sits consistently at col 35
+        # Verify red ANSI escape wraps [CN], type badges carry background colors, and divider '|' sits at col 35
         if "\x1b[31m[CN]\x1b[0m" not in out:
             raise AssertionError(f"Expected red [CN] ANSI sequence in show_media ({lang}) output")
+        if lang == "cn":
+            if "\x1b[42m\x1b[37m 原生 \x1b[0m" not in out or "\x1b[43m\x1b[37m DNS \x1b[0m" not in out:
+                raise AssertionError("Expected green 原生 and yellow DNS background badges in cn show_media")
+        else:
+            if "\x1b[42m\x1b[37m Native \x1b[0m" not in out or "\x1b[43m\x1b[37m ViaDNS \x1b[0m" not in out:
+                raise AssertionError("Expected green Native and yellow ViaDNS background badges in en show_media")
 
         lines = [line.lstrip("\r") for line in out.splitlines()]
         divider_cols = set()
@@ -165,12 +171,12 @@ show_media
         if divider_cols != {35}:
             raise AssertionError(f"Expected centered divider '|' at col 35 on all 5 rows ({lang}), got {divider_cols}")
         plain = "\n".join(ANSI_RE.sub("", l) for l in lines)
-        for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "ChatGPT", "Reddit", "IGAudio", "Meta", "Spotify"):
+        for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "ChatGPT", "Reddit", "IGAudio", "Meta", "Spotify", "[ALISG]"):
             if token not in plain:
-                raise AssertionError(f"Missing service {token} in show_media ({lang})")
-        print(f"[PASS] Layout & red [CN] check ({lang}, max width={max(display_width(l) for l in lines)}/72):")
-        if lang == "cn":
-            for l in plain.splitlines():
+                raise AssertionError(f"Missing token {token} in show_media ({lang})")
+        print(f"[PASS] Layout & red [CN] + [ALISG] + type badges check ({lang}, max width={max(display_width(l) for l in lines)}/72):")
+        for l in plain.splitlines():
+            if "|" in l or lang == "cn":
                 print("  " + l)
 
     # Verify show_ad produces zero output and ADLines=0
