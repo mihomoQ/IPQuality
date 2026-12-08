@@ -34,10 +34,10 @@ bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) 
 ## 相对上游的主要优化
 
 - **移除所有赞助广告**：彻底关闭 `show_ad()`，零广告横幅、零额外广告请求。
-- **修复上游已知检测 Bug**：
+- **全面修复上游已知检测 Bug**：
   - **Reddit**：补全 `--http2 --tlsv1.3` 与精简浏览器请求头，修复 IPv6 `dig AAAA` 误取 CNAME 与拦截页误判。
-  - **Netflix**：按真实 HTTP 状态码准确区分 `403`（屏蔽）、`404`（仅自制）、`200`（解锁）与超时（失败），修正地区回退逻辑。
-  - **AmazonPV / TikTok**：修复 IPv6 或网络异常误报屏蔽及二次回退变量笔误。
+  - **TikTok**：精准提取 `webapp.app-context` 两位国家码（不再误抓 `ALISG` / `sg-tiktok` 机房名），支持香港 `/hk/about` 识别为 `屏蔽 [HK]`，IPv6 无 AAAA 显示暗灰 `仅IPv4`（兼容 DNS64）。
+  - **Disney+ / YouTube / Netflix / AmazonPV / ChatGPT**：修复 Disney+ `/devices` 403 误报失败与 `jq` 吐 `null`、YouTube 硬编码老 Cookie、AmazonPV 禁区/送中漏判与 IPv6 `仅IPv4`、ChatGPT 香港/大陆误报 `仅APP` 与 IPv6 `trace` 串台、Netflix `403`/`404` 状态与地区兜底。
 - **新增 3 项解锁检测**：
   - **IGAudio**：Instagram 版权音乐解锁检测（免硬编码 Cookie 与旧接口限流）。
   - **Meta**：Facebook / Meta 系识别国家检测（三级官方页面兜底）。

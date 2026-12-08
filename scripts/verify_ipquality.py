@@ -370,6 +370,38 @@ curl(){
 }
 OpenAITest 4
 printf 'GPT_WEB=%s|%s\n' "$(clean_ansi "${chatgpt[ustatus]}")" "$(clean_ansi "${chatgpt[uregion]}")"
+
+# 15. Disney+ /devices 403 ERROR -> Block (not Failed!)
+curl(){ printf '<html>403 ERROR</html>'; return 0; }
+MediaUnlockTest_DisneyPlus 4
+printf 'DP_403=%s\n' "$(clean_ansi "${disney[ustatus]}")"
+
+# 16. AmazonPV CN -> China|[CN]|RED (not Yes|[CN]!), RU/IR embargo -> Block|[IR]
+curl(){ printf '{"currentTerritory":"CN"}'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_CN=%s|%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")" "$([[ "${amazon[uregion]}" == *"$Font_Red[CN]"* ]] && echo RED || echo NORED)"
+
+curl(){ printf '{"currentTerritory":"IR"}'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_IR=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
+
+# 17. YouTube countryCode fallback + premiumPurchaseButton + RU NoPrem|[RU] + CN China|[CN]|RED
+curl(){ printf '{"countryCode":"DE"} premiumPurchaseButton'; return 0; }
+MediaUnlockTest_YouTube_Premium 4
+printf 'YT_FALLBACK=%s|%s\n' "$(clean_ansi "${youtube[ustatus]}")" "$(clean_ansi "${youtube[uregion]}")"
+
+curl(){ printf '{"contentRegion":"RU"} Premium is not available in your country'; return 0; }
+MediaUnlockTest_YouTube_Premium 4
+printf 'YT_RU=%s|%s\n' "$(clean_ansi "${youtube[ustatus]}")" "$(clean_ansi "${youtube[uregion]}")"
+
+curl(){ printf '{"contentRegion":"CN"}'; return 0; }
+MediaUnlockTest_YouTube_Premium 4
+printf 'YT_CN=%s|%s|%s\n' "$(clean_ansi "${youtube[ustatus]}")" "$(clean_ansi "${youtube[uregion]}")" "$([[ "${youtube[uregion]}" == *"$Font_Red[CN]"* ]] && echo RED || echo NORED)"
+
+# 18. Netflix requestCountry fallback on 404 -> NF.Only|[SG]
+curl(){ printf '{"requestCountry":{"id":"SG"}} Oh no!\n404'; return 0; }
+MediaUnlockTest_Netflix 4
+printf 'NF_REQCC=%s|%s\n' "$(clean_ansi "${netflix[ustatus]}")" "$(clean_ansi "${netflix[uregion]}")"
 """
     res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
     if res.returncode != 0:
@@ -397,6 +429,13 @@ printf 'GPT_WEB=%s|%s\n' "$(clean_ansi "${chatgpt[ustatus]}")" "$(clean_ansi "${
         "GPT_HK": "Block|[HK]",
         "GPT_CN": "China|[CN]|RED",
         "GPT_WEB": "WebOnly|[US]",
+        "DP_403": "Block",
+        "AMZ_CN": "China|[CN]|RED",
+        "AMZ_IR": "Block|[IR]",
+        "YT_FALLBACK": "Yes|[DE]",
+        "YT_RU": "NoPrem.|[RU]",
+        "YT_CN": "China|[CN]|RED",
+        "NF_REQCC": "NF.Only|[SG]",
     }
     for k, exp in expected.items():
         if got.get(k) != exp:
@@ -416,11 +455,13 @@ Check_DNS_1(){ echo 1; }
 Check_DNS_2(){ echo 1; }
 Check_DNS_3(){ echo 1; }
 MediaUnlockTest_TikTok 4
+MediaUnlockTest_YouTube_Premium 4
 MediaUnlockTest_Reddit 4
 MediaUnlockTest_InstagramAudio 4
 MediaUnlockTest_Meta 4
 MediaUnlockTest_Spotify 4
 printf 'TIKTOK=%s|%s|%s\n' "$(clean_ansi "${tiktok[ustatus]}")" "$(clean_ansi "${tiktok[uregion]}")" "$(clean_ansi "${tiktok[utype]}")"
+printf 'YOUTUBE=%s|%s|%s\n' "$(clean_ansi "${youtube[ustatus]}")" "$(clean_ansi "${youtube[uregion]}")" "$(clean_ansi "${youtube[utype]}")"
 printf 'REDDIT=%s|%s|%s\n' "$(clean_ansi "${reddit[ustatus]}")" "$(clean_ansi "${reddit[uregion]}")" "$(clean_ansi "${reddit[utype]}")"
 printf 'IGAUDIO=%s|%s|%s\n' "$(clean_ansi "${instagram_audio[ustatus]}")" "$(clean_ansi "${instagram_audio[uregion]}")" "$(clean_ansi "${instagram_audio[utype]}")"
 printf 'META=%s|%s|%s\n' "$(clean_ansi "${meta[ustatus]}")" "$(clean_ansi "${meta[uregion]}")" "$(clean_ansi "${meta[utype]}")"
@@ -445,6 +486,12 @@ printf 'SPOTIFY=%s|%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi 
         raise AssertionError(f"Live TikTok check unexpected result: {tt_r}")
     if tt_r[0] in ("Yes", "IDC") and not re.match(r"^\[[A-Z]{2}\]$", tt_r[1]):
         raise AssertionError(f"Live TikTok check must return 2-letter ISO region (not sg-tik/ALISG): {tt_r}")
+
+    yt_r = results.get("YOUTUBE", [])
+    if not yt_r or yt_r[0] not in ("Yes", "NoPrem.", "China"):
+        raise AssertionError(f"Live YouTube check unexpected result: {yt_r}")
+    if yt_r[0] == "Yes" and not re.match(r"^\[[A-Z]{2}\]$", yt_r[1]):
+        raise AssertionError(f"Live YouTube check missing 2-letter region: {yt_r}")
 
     meta_r = results.get("META", [])
     if not meta_r or meta_r[0] not in ("Yes", "China", "Block"):

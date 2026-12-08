@@ -1428,66 +1428,110 @@ local checkunlockurl="disneyplus.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local PreAssertion=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -s --max-time 10 -X POST "https://disney.api.edge.bamgrid.com/devices" -H "authorization: Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -H "content-type: application/json; charset=UTF-8" -d '{"deviceFamily":"browser","applicationRuntime":"chrome","deviceProfile":"windows","attributes":{}}' 2>&1)
-if [[ $PreAssertion == "curl"* ]]&&[[ $1 == "6" ]];then
-disney[ustatus]="${smedia[bad]}"
-disney[uregion]="${smedia[nodata]}"
-disney[utype]="${smedia[nodata]}"
-return
-elif [[ $PreAssertion == "curl"* ]];then
-disney[ustatus]="${smedia[bad]}"
-disney[uregion]="${smedia[nodata]}"
-disney[utype]="${smedia[nodata]}"
-return
-fi
-if ! (echo "$PreAssertion"|jq . >/dev/null 2>&1&&echo "$TokenContent"|jq . >/dev/null 2>&1);then
+local PreAssertion rc
+PreAssertion=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sS --max-time 10 -X POST "https://disney.api.edge.bamgrid.com/devices" -H "authorization: Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -H "content-type: application/json; charset=UTF-8" -d '{"deviceFamily":"browser","applicationRuntime":"chrome","deviceProfile":"windows","attributes":{}}' 2>&1)
+rc=$?
+if [ "$rc" -ne 0 ]||[[ -z $PreAssertion || $PreAssertion == "curl"* ]];then
 disney[ustatus]="${smedia[bad]}"
 disney[uregion]="${smedia[nodata]}"
 disney[utype]="${smedia[nodata]}"
 return
 fi
-local assertion=$(echo $PreAssertion|jq -r '.assertion')
+if grep -q '403 ERROR' <<<"$PreAssertion";then
+disney[ustatus]="${smedia[no]}"
+disney[uregion]="${smedia[nodata]}"
+disney[utype]="${smedia[nodata]}"
+return
+fi
+if ! printf '%s' "$PreAssertion"|jq . >/dev/null 2>&1;then
+disney[ustatus]="${smedia[bad]}"
+disney[uregion]="${smedia[nodata]}"
+disney[utype]="${smedia[nodata]}"
+return
+fi
+local assertion=$(printf '%s' "$PreAssertion"|jq -r '.assertion // empty')
+if [ -z "$assertion" ];then
+disney[ustatus]="${smedia[bad]}"
+disney[uregion]="${smedia[nodata]}"
+disney[utype]="${smedia[nodata]}"
+return
+fi
 local PreDisneyCookie=$(echo "$Media_Cookie"|sed -n '1p')
-local disneycookie=$(echo $PreDisneyCookie|sed "s/DISNEYASSERTION/$assertion/g")
-local TokenContent=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -s --max-time 10 -X POST "https://disney.api.edge.bamgrid.com/token" -H "authorization: Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -d "$disneycookie" 2>&1)
-local isBanned=$(echo $TokenContent|jq -r 'select(.error_description == "forbidden-location") | .error_description')
-local is403=$(echo $TokenContent|grep '403 ERROR')
-if [ -n "$isBanned" ]||[ -n "$is403" ];then
+local disneycookie=$(echo "$PreDisneyCookie"|sed "s/DISNEYASSERTION/$assertion/g")
+local TokenContent
+TokenContent=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sS --max-time 10 -X POST "https://disney.api.edge.bamgrid.com/token" -H "authorization: Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -d "$disneycookie" 2>&1)
+rc=$?
+if [ "$rc" -ne 0 ]||[[ -z $TokenContent || $TokenContent == "curl"* ]];then
+disney[ustatus]="${smedia[bad]}"
+disney[uregion]="${smedia[nodata]}"
+disney[utype]="${smedia[nodata]}"
+return
+fi
+if grep -q '403 ERROR' <<<"$TokenContent";then
+disney[ustatus]="${smedia[no]}"
+disney[uregion]="${smedia[nodata]}"
+disney[utype]="${smedia[nodata]}"
+return
+fi
+if ! printf '%s' "$TokenContent"|jq . >/dev/null 2>&1;then
+disney[ustatus]="${smedia[bad]}"
+disney[uregion]="${smedia[nodata]}"
+disney[utype]="${smedia[nodata]}"
+return
+fi
+local isBanned=$(printf '%s' "$TokenContent"|jq -r 'select(.error_description == "forbidden-location") | .error_description')
+if [ -n "$isBanned" ];then
 disney[ustatus]="${smedia[no]}"
 disney[uregion]="${smedia[nodata]}"
 disney[utype]="${smedia[nodata]}"
 return
 fi
 local fakecontent=$(echo "$Media_Cookie"|sed -n '8p')
-local refreshToken=$(echo $TokenContent|jq -r '.refresh_token')
-local disneycontent=$(echo $fakecontent|sed "s/ILOVEDISNEY/$refreshToken/g")
-local tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -X POST -sSL --max-time 10 "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql" -H "authorization: ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -d "$disneycontent" 2>&1)
-if ! (echo "$tmpresult"|jq . >/dev/null 2>&1);then
+local refreshToken=$(printf '%s' "$TokenContent"|jq -r '.refresh_token // empty')
+if [ -z "$refreshToken" ];then
+disney[ustatus]="${smedia[bad]}"
+disney[uregion]="${smedia[nodata]}"
+disney[utype]="${smedia[nodata]}"
+return
+fi
+local disneycontent=$(echo "$fakecontent"|sed "s/ILOVEDISNEY/$refreshToken/g")
+local tmpresult
+tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -X POST -sSL --max-time 10 "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql" -H "authorization: ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -d "$disneycontent" 2>&1)
+if ! printf '%s' "$tmpresult"|jq . >/dev/null 2>&1;then
 disney[ustatus]="${smedia[bad]}"
 disney[uregion]="${smedia[nodata]}"
 disney[utype]="${smedia[nodata]}"
 return
 fi
 local previewcheck=$(curl $CurlARG -$1 -s -o /dev/null -L --max-time 10 -w '%{url_effective}\n' "https://disneyplus.com"|grep preview)
-local isUnavailable=$(echo $previewcheck|grep 'unavailable')
-local region=$(echo $tmpresult|jq -r '.extensions.sdk.session.location.countryCode')
-local inSupportedLocation=$(echo $tmpresult|jq -r '.extensions.sdk.session.inSupportedLocation')
-if [[ $region == "JP" ]];then
+local isUnavailable=$(printf '%s' "$previewcheck"|grep 'unavailable')
+local region=$(printf '%s' "$tmpresult"|jq -r '.extensions.sdk.session.location.countryCode // empty')
+local inSupportedLocation=$(printf '%s' "$tmpresult"|jq -r 'if .extensions.sdk.session.inSupportedLocation == null then empty else (.extensions.sdk.session.inSupportedLocation|tostring) end')
+region="${region^^}"
+if ! [[ "$region" =~ ^[A-Z]{2}$ ]];then
+region=""
+fi
+if [ "$region" = "CN" ];then
+disney[ustatus]="${smedia[cn]}"
+disney[uregion]="  $Font_Red[CN]$Font_Green   "
+disney[utype]="${smedia[nodata]}"
+return
+elif [ "$region" = "JP" ];then
 disney[ustatus]="${smedia[yes]}"
 disney[uregion]="  [JP]   "
 disney[utype]="$resultunlocktype"
 return
-elif [ -n "$region" ]&&[[ $inSupportedLocation == "false" ]]&&[ -z "$isUnavailable" ];then
+elif [ -n "$region" ]&&[ "$inSupportedLocation" = "false" ]&&[ -z "$isUnavailable" ];then
 disney[ustatus]="${smedia[pending]}"
 disney[uregion]="  [$region]   "
 disney[utype]="$resultunlocktype"
 return
 elif [ -n "$region" ]&&[ -n "$isUnavailable" ];then
 disney[ustatus]="${smedia[no]}"
-disney[uregion]="${smedia[nodata]}"
+disney[uregion]="  [$region]   "
 disney[utype]="${smedia[nodata]}"
 return
-elif [ -n "$region" ]&&[[ $inSupportedLocation == "true" ]];then
+elif [ -n "$region" ]&&[ "$inSupportedLocation" = "true" ];then
 disney[ustatus]="${smedia[yes]}"
 disney[uregion]="  [$region]   "
 disney[utype]="$resultunlocktype"
@@ -1536,6 +1580,8 @@ return
 fi
 region=$(printf '%s' "$body1"|sed -n 's/.*"id":"\([^"]*\)".*"countryName":"[^"]*".*/\1/p'|head -n1)
 [[ -z $region ]]&&region=$(printf '%s' "$body2"|sed -n 's/.*"id":"\([^"]*\)".*"countryName":"[^"]*".*/\1/p'|head -n1)
+[[ -z $region ]]&&region=$(grep -oE '"requestCountry":\{"id":"[A-Za-z]{2}"' <<<"$body1"|head -n 1|sed -E 's/.*"([A-Za-z]{2})"/\1/')
+[[ -z $region ]]&&region=$(grep -oE '"requestCountry":\{"id":"[A-Za-z]{2}"' <<<"$body2"|head -n 1|sed -E 's/.*"([A-Za-z]{2})"/\1/')
 local reg_cell="${smedia[nodata]}"
 if [[ "$region" =~ ^[A-Za-z]{2}$ ]];then
 region="${region^^}"
@@ -1578,36 +1624,43 @@ local checkunlockurl="www.youtube.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local tmpresult=$(curl $CurlARG -$1 --max-time 10 -sSL -H "Accept-Language: en" -b "YSC=BiCUU3-5Gdk; CONSENT=YES+cb.20220301-11-p0.en+FX+700; GPS=1; VISITOR_INFO1_LIVE=4VwPMkB7W5A; PREF=tz=Asia.Shanghai; _gcl_au=1.1.1809531354.1646633279" "https://www.youtube.com/premium" 2>&1)
-if [[ $tmpresult == "curl"* ]];then
+local tmpresult rc
+tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" --max-time 10 -sSL -H "Accept-Language: en" -b "CONSENT=YES+cb" "https://www.youtube.com/premium" 2>&1)
+rc=$?
+if [ "$rc" -ne 0 ]||[[ -z $tmpresult || $tmpresult == "curl"* ]];then
 youtube[ustatus]="${smedia[bad]}"
 youtube[uregion]="${smedia[nodata]}"
 youtube[utype]="${smedia[nodata]}"
 return
 fi
-local isCN=$(echo $tmpresult|grep 'www.google.cn')
-if [ -n "$isCN" ];then
+if grep -q 'www.google.cn' <<<"$tmpresult";then
 youtube[ustatus]="${smedia[cn]}"
 youtube[uregion]="  $Font_Red[CN]$Font_Green   "
 youtube[utype]="${smedia[nodata]}"
 return
 fi
-local isNotAvailable=$(echo $tmpresult|grep 'Premium is not available in your country')
-local region=$(echo $tmpresult|sed -n 's/.*"contentRegion":"\([^"]*\)".*/\1/p')
-local isAvailable=$(echo $tmpresult|grep 'ad-free')
-if [ -n "$isNotAvailable" ];then
-youtube[ustatus]="${smedia[noprem]}"
-youtube[uregion]="${smedia[nodata]}"
+local region
+region=$(grep -oE '"contentRegion":"[A-Za-z]{2}"' <<<"$tmpresult"|head -n 1|sed -E 's/.*"([A-Za-z]{2})"/\1/')
+[[ -z $region ]]&&region=$(grep -oE '"countryCode":"[A-Za-z]{2}"' <<<"$tmpresult"|head -n 1|sed -E 's/.*"([A-Za-z]{2})"/\1/')
+region="${region^^}"
+if [ "$region" = "CN" ];then
+youtube[ustatus]="${smedia[cn]}"
+youtube[uregion]="  $Font_Red[CN]$Font_Green   "
 youtube[utype]="${smedia[nodata]}"
 return
-elif [ -n "$isAvailable" ]&&[ -n "$region" ];then
-youtube[ustatus]="${smedia[yes]}"
-youtube[uregion]="  [$region]   "
-youtube[utype]="$resultunlocktype"
+fi
+local reg_cell="${smedia[nodata]}"
+if [[ "$region" =~ ^[A-Z]{2}$ ]];then
+reg_cell="  [$region]   "
+fi
+if grep -q 'Premium is not available in your country' <<<"$tmpresult";then
+youtube[ustatus]="${smedia[noprem]}"
+youtube[uregion]="$reg_cell"
+youtube[utype]="${smedia[nodata]}"
 return
-elif [ -z "$region" ]&&[ -n "$isAvailable" ];then
+elif grep -qE 'ad-free|premiumPurchaseButton|manageSubscriptionButton' <<<"$tmpresult";then
 youtube[ustatus]="${smedia[yes]}"
-youtube[uregion]="${smedia[nodata]}"
+youtube[uregion]="$reg_cell"
 youtube[utype]="$resultunlocktype"
 return
 else
@@ -1640,8 +1693,25 @@ amazon[uregion]="${smedia[nodata]}"
 amazon[utype]="${smedia[nodata]}"
 return
 fi
-local result=$(printf '%s' "$tmpresult"|grep -o -E '"currentTerritory":\s*"[A-Z]{2}"'|head -n 1|cut -d'"' -f4)
-if [ -n "$result" ];then
+if grep -q 'api-services-support@amazon.com' <<<"$tmpresult";then
+amazon[ustatus]="${smedia[no]}"
+amazon[uregion]="${smedia[nodata]}"
+amazon[utype]="${smedia[nodata]}"
+return
+fi
+local result=$(printf '%s' "$tmpresult"|grep -o -E '"currentTerritory":[[:space:]]*"[A-Za-z]{2}"'|head -n 1|sed -E 's/.*"([A-Za-z]{2})"/\1/')
+result="${result^^}"
+if [ "$result" = "CN" ];then
+amazon[ustatus]="${smedia[cn]}"
+amazon[uregion]="  $Font_Red[CN]$Font_Green   "
+amazon[utype]="${smedia[nodata]}"
+return
+elif [[ "$result" =~ ^(CU|IR|KP|SY)$ ]];then
+amazon[ustatus]="${smedia[no]}"
+amazon[uregion]="  [$result]   "
+amazon[utype]="${smedia[nodata]}"
+return
+elif [[ "$result" =~ ^[A-Z]{2}$ ]];then
 amazon[ustatus]="${smedia[yes]}"
 amazon[uregion]="  [$result]   "
 amazon[utype]="$resultunlocktype"
@@ -2845,10 +2915,10 @@ media_updates+=".Media |= . * { InstagramAudio: { Status: \"$(clean_ansi "${inst
 media_updates+=".Media |= . * { Meta: { Status: \"$(clean_ansi "${meta[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { Spotify: { Status: \"$(clean_ansi "${spotify[ustatus]:-null}")\" } } | "
 media_updates+=".Media |= . * { TikTok: { Region: \"$(clean_ansi "${tiktok[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { DisneyPlus: { Region: \"$(clean_ansi "${disney[uregion]//[][]/}")\" } } | "
+media_updates+=".Media |= . * { DisneyPlus: { Region: \"$(clean_ansi "${disney[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { Netflix: { Region: \"$(clean_ansi "${netflix[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { Youtube: { Region: \"$(clean_ansi "${youtube[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { AmazonPrimeVideo: { Region: \"$(clean_ansi "${amazon[uregion]//[][]/}")\" } } | "
+media_updates+=".Media |= . * { AmazonPrimeVideo: { Region: \"$(clean_ansi "${amazon[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { Reddit: { Region: \"$(clean_ansi "${reddit[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { ChatGPT: { Region: \"$(clean_ansi "${chatgpt[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { InstagramAudio: { Region: \"$(clean_ansi "${instagram_audio[uregion]}"|tr -d '[]')\" } } | "
