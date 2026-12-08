@@ -1,5 +1,5 @@
 #!/bin/bash
-script_version="v2026-12-07"
+script_version="v2026-12-08"
 check_bash(){
 if ((BASH_VERSINFO[0]<4));then
 echo "ERROR: Bash version is lower than 4.0!"
@@ -29,6 +29,7 @@ Back_Blue="\033[44m"
 Back_Purple="\033[45m"
 Back_Cyan="\033[46m"
 Back_White="\033[47m"
+Back_Gray="\033[100m"
 Font_Suffix="\033[0m"
 Font_LineClear="\033[2K"
 Font_LineUp="\033[1A"
@@ -224,6 +225,7 @@ smedia[org]="$Back_Yellow$Font_White NF.Only $Font_Suffix"
 smedia[web]="$Back_Yellow$Font_White WebOnly $Font_Suffix"
 smedia[app]="$Back_Yellow$Font_White APPOnly $Font_Suffix"
 smedia[idc]="  $Back_Yellow$Font_White IDC $Font_Suffix  "
+smedia[v4only]=" $Back_Gray$Font_White v4Only $Font_Suffix"
 smedia[native]="$Back_Green$Font_White Native $Font_Suffix "
 smedia[dns]="$Back_Yellow$Font_White ViaDNS $Font_Suffix "
 smedia[nodata]="         "
@@ -349,6 +351,7 @@ smedia[org]="$Back_Yellow$Font_White 仅自制 $Font_Suffix "
 smedia[web]="$Back_Yellow$Font_White 仅网页 $Font_Suffix "
 smedia[app]=" $Back_Yellow$Font_White 仅APP $Font_Suffix "
 smedia[idc]=" $Back_Yellow$Font_White 机房 $Font_Suffix  "
+smedia[v4only]="$Back_Gray$Font_White 仅IPv4 $Font_Suffix"
 smedia[native]=" $Back_Green$Font_White 原生 $Font_Suffix  "
 smedia[dns]="  $Back_Yellow$Font_White DNS $Font_Suffix  "
 smedia[nodata]="         "
@@ -1320,31 +1323,39 @@ local checkunlockurl="tiktok.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local Ftmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sL -m 10 "https://www.tiktok.com/")
-[[ $Ftmpresult == *"Please wait..."* ]]&&Ftmpresult=$(curl -$1 $useNIC $usePROXY --user-agent "$UA_Browser" -sL -m 10 "https://www.tiktok.com/explore")
-if [[ $Ftmpresult == "curl"* ]];then
-tiktok[ustatus]="${smedia[no]}"
+local Ftmpresult rc
+Ftmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 "https://www.tiktok.com/" 2>&1)
+rc=$?
+[[ $Ftmpresult == *"Please wait..."* ]]&&{ Ftmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 "https://www.tiktok.com/explore" 2>&1); rc=$?; }
+if [ "$rc" -ne 0 ]||[[ -z $Ftmpresult || $Ftmpresult == "curl"* ]];then
+if [ "$1" = "6" ]&&{ [ "$rc" -eq 6 ]||[[ "$Ftmpresult" == *"Could not resolve host"* ]]||[ -z "$(dig AAAA www.tiktok.com +short 2>/dev/null|grep -m1 ':')" ]; };then
+tiktok[ustatus]="${smedia[v4only]}"
+else
+tiktok[ustatus]="${smedia[bad]}"
+fi
 tiktok[uregion]="${smedia[nodata]}"
 tiktok[utype]="${smedia[nodata]}"
 return
 fi
-local FRegion=$(echo $Ftmpresult|grep '"region":'|sed 's/.*"region"//'|cut -f2 -d'"')
+local FRegion=$(printf '%s' "$Ftmpresult"|grep '"region":'|sed 's/.*"region"//'|cut -f2 -d'"'|head -n1)
 if [ -n "$FRegion" ];then
 tiktok[ustatus]="${smedia[yes]}"
 local ttpadding=$((7-${#FRegion}))
+((ttpadding<0))&&ttpadding=0
 local ttleft=$((ttpadding/2))
 local ttright=$((ttpadding-ttleft))
 tiktok[uregion]="$(printf "%*s%s%*s" "$ttleft" "" "[$FRegion]" "$ttright" "")"
 tiktok[utype]="$resultunlocktype"
 return
 fi
-local STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com"|gunzip 2>/dev/null)
-[[ $STmpresult == *"Please wait..."* ]]&&STmpresult=$(curl -$1 $useNIC $usePROXY --user-agent "$UA_Browser" -sL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com/explore"|gunzip 2>/dev/null)
-local SRegion=$(echo $STmpresult|grep '"region":'|sed 's/.*"region"//'|cut -f2 -d'"')
+local STmpresult
+STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com" 2>/dev/null|gunzip 2>/dev/null)
+[[ $STmpresult == *"Please wait..."* ]]&&STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com/explore" 2>/dev/null|gunzip 2>/dev/null)
+local SRegion=$(printf '%s' "$STmpresult"|grep '"region":'|sed 's/.*"region"//'|cut -f2 -d'"'|head -n1)
 if [ -n "$SRegion" ];then
 tiktok[ustatus]="${smedia[idc]}"
-local ttWidth=7
 local ttpadding=$((7-${#SRegion}))
+((ttpadding<0))&&ttpadding=0
 local ttleft=$((ttpadding/2))
 local ttright=$((ttpadding-ttleft))
 tiktok[uregion]="$(printf "%*s%s%*s" "$ttleft" "" "[$SRegion]" "$ttright" "")"
@@ -1567,14 +1578,20 @@ local checkunlockurl="www.primevideo.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL --max-time 10 "https://www.primevideo.com" 2>&1)
-if [[ -z $tmpresult || $tmpresult == "curl"* ]];then
+local tmpresult rc
+tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL --max-time 10 "https://www.primevideo.com" 2>&1)
+rc=$?
+if [ "$rc" -ne 0 ]||[[ -z $tmpresult || $tmpresult == "curl"* ]];then
+if [ "$1" = "6" ]&&{ [ "$rc" -eq 6 ]||[[ "$tmpresult" == *"Could not resolve host"* ]]||[ -z "$(dig AAAA www.primevideo.com +short 2>/dev/null|grep -m1 ':')" ]; };then
+amazon[ustatus]="${smedia[v4only]}"
+else
 amazon[ustatus]="${smedia[bad]}"
+fi
 amazon[uregion]="${smedia[nodata]}"
 amazon[utype]="${smedia[nodata]}"
 return
 fi
-local result=$(echo $tmpresult|grep -o -E '"currentTerritory":\s*"[A-Z]{2}"'|head -n 1|cut -d'"' -f4)
+local result=$(printf '%s' "$tmpresult"|grep -o -E '"currentTerritory":\s*"[A-Z]{2}"'|head -n 1|cut -d'"' -f4)
 if [ -n "$result" ];then
 amazon[ustatus]="${smedia[yes]}"
 amazon[uregion]="  [$result]   "
@@ -2384,6 +2401,7 @@ case "$plain" in
 "APPOnly")printf '%b' "${Back_Yellow}${Font_White} APPOnly ${Font_Suffix}" ;;
 "Pending")printf '%b' "${Back_Yellow}${Font_White} Pending ${Font_Suffix}" ;;
 "NoPrem.")printf '%b' "${Back_Red}${Font_White} NoPrem. ${Font_Suffix}" ;;
+"v4Only")printf '%b' " ${Back_Gray}${Font_White} v4Only ${Font_Suffix}" ;;
 *)printf '         ' ;;
 esac
 else
@@ -2398,6 +2416,7 @@ case "$plain" in
 "禁会员")printf '%b' "${Back_Red}${Font_White} 禁会员 ${Font_Suffix}" ;;
 "待支持")printf '%b' "${Back_Yellow}${Font_White} 待支持 ${Font_Suffix}" ;;
 "仅APP")printf '%b' " ${Back_Yellow}${Font_White} 仅APP ${Font_Suffix}" ;;
+"仅IPv4")printf '%b' "${Back_Gray}${Font_White} 仅IPv4 ${Font_Suffix}" ;;
 *)printf '        ' ;;
 esac
 fi

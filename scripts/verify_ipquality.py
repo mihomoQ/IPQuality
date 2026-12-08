@@ -78,10 +78,10 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("shead[git] was not updated to https://github.com/mihomoQ/IPQuality")
     if 'shead[git]="https://github.com/xykt/IPQuality"' in text:
         raise AssertionError("Upstream xykt/IPQuality shead[git] still present!")
-    if 'script_version="v2026-12-07"' not in text:
-        # Allow future upstream dates > v2026-12-07
+    if 'script_version="v2026-12-08"' not in text:
+        # Allow future upstream dates > v2026-12-08
         m_ver = re.search(r'^script_version="(v\d{4}-\d{2}-\d{2})"$', text, re.MULTILINE)
-        if not m_ver or m_ver.group(1) < "v2026-12-07":
+        if not m_ver or m_ver.group(1) < "v2026-12-08":
             raise AssertionError(f"script_version too old or missing: {m_ver.group(1) if m_ver else None}")
     if 'shead[bash]=""' not in text:
         raise AssertionError("shead[bash] was not cleared")
@@ -100,6 +100,8 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("TikTok STmpresult fallback bug was not fixed!")
     if '[[ -z $tmpresult || $tmpresult == "curl"* ]]' not in text:
         raise AssertionError("AmazonPV empty-response Failed fix missing!")
+    if 'smedia[v4only]' not in text or 'Back_Gray="\\033[100m"' not in text:
+        raise AssertionError("IPv4-only dark-gray badge support missing!")
     if 'signup/public/v1/account?validate=1' not in text:
         raise AssertionError("Spotify validate=1 GET endpoint missing!")
 
@@ -133,7 +135,7 @@ tiktok=([ustatus]="${{smedia[yes]}}" [uregion]=" [ALISG] " [utype]="${{smedia[dn
 disney=([ustatus]="${{smedia[yes]}}" [uregion]="  [HK]   " [utype]="${{smedia[dns]}}")
 netflix=([ustatus]="${{smedia[org]}}" [uregion]="  [US]   " [utype]="${{smedia[dns]}}")
 youtube=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
-amazon=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+amazon=([ustatus]="${{smedia[v4only]}}" [uregion]="${{smedia[nodata]}}" [utype]="${{smedia[nodata]}}")
 chatgpt=([ustatus]="${{smedia[web]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 reddit=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 instagram_audio=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
@@ -147,15 +149,19 @@ show_media
             raise AssertionError(f"show_media ({lang}) failed:\n{res.stderr.decode('utf-8', 'replace')}")
         out = res.stdout.decode("utf-8")
 
-        # Verify red ANSI escape wraps [CN], type badges carry background colors, and divider '|' sits at col 35
+        # Verify red ANSI escape wraps [CN], type/v4only badges carry background colors, and divider '|' sits at col 35
         if "\x1b[31m[CN]\x1b[0m" not in out:
             raise AssertionError(f"Expected red [CN] ANSI sequence in show_media ({lang}) output")
         if lang == "cn":
             if "\x1b[42m\x1b[37m 原生 \x1b[0m" not in out or "\x1b[43m\x1b[37m DNS \x1b[0m" not in out:
                 raise AssertionError("Expected green 原生 and yellow DNS background badges in cn show_media")
+            if "\x1b[100m\x1b[37m 仅IPv4 \x1b[0m" not in out:
+                raise AssertionError("Expected dark-gray 仅IPv4 badge in cn show_media")
         else:
             if "\x1b[42m\x1b[37m Native \x1b[0m" not in out or "\x1b[43m\x1b[37m ViaDNS \x1b[0m" not in out:
                 raise AssertionError("Expected green Native and yellow ViaDNS background badges in en show_media")
+            if "\x1b[100m\x1b[37m v4Only \x1b[0m" not in out:
+                raise AssertionError("Expected dark-gray v4Only badge in en show_media")
 
         lines = [line.lstrip("\r") for line in out.splitlines()]
         divider_cols = set()
@@ -265,10 +271,38 @@ curl(){ printf '{"id":"US","countryName":"United States"} Oh no!\n404'; }
 MediaUnlockTest_Netflix 4
 printf 'NF_404=%s|%s\n' "$(clean_ansi "${netflix[ustatus]}")" "$(clean_ansi "${netflix[uregion]}")"
 
-# 6. AmazonPV empty output (IPv6 / network drop) -> Failed (not Block!)
+# 6. AmazonPV IPv4 empty output (network drop) -> Failed (not Block!)
 curl(){ :; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_V4_EMPTY=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+
+# 6b. AmazonPV IPv6 no AAAA (curl rc=6) -> v4 Only
+curl(){ echo "curl: (6) Could not resolve host: www.primevideo.com"; return 6; }
+dig(){ :; }
 MediaUnlockTest_PrimeVideo_Region 6
-printf 'AMZ_EMPTY=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+printf 'AMZ_V6_NOAAAA=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+
+# 6c. AmazonPV IPv6 with DNS64 AAAA present but timeout (rc=28) -> Failed
+curl(){ echo "curl: (28) Operation timed out"; return 28; }
+dig(){ echo "64:ff9b::1.2.3.4"; }
+MediaUnlockTest_PrimeVideo_Region 6
+printf 'AMZ_V6_DNS64_TIMEOUT=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+
+# 6d. AmazonPV IPv6 with DNS64 working -> Yes|[US]
+curl(){ printf '{"currentTerritory":"US"}'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 6
+printf 'AMZ_V6_DNS64_OK=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
+
+# 6e. TikTok IPv6 no AAAA (curl rc=6) -> v4 Only
+curl(){ echo "curl: (6) Could not resolve host: www.tiktok.com"; return 6; }
+dig(){ :; }
+MediaUnlockTest_TikTok 6
+printf 'TT_V6_NOAAAA=%s\n' "$(clean_ansi "${tiktok[ustatus]}")"
+
+# 6f. TikTok IPv6 with DNS64 working -> Yes|[ALISG]
+curl(){ printf '{"region":"ALISG"}'; return 0; }
+MediaUnlockTest_TikTok 6
+printf 'TT_V6_DNS64_OK=%s|%s\n' "$(clean_ansi "${tiktok[ustatus]}")" "$(clean_ansi "${tiktok[uregion]}")"
 
 # 7. Spotify validate=1 US launched -> Yes|[US]|Native
 curl(){ printf '{"status":1,"country":"US","is_country_launched":true,"allowed_calling_codes":[{"country_code":"AE"}]}\n200'; }
@@ -305,7 +339,12 @@ printf 'SP_ERR=%s\n' "$(clean_ansi "${spotify[ustatus]}")"
         "NF_403": "Block",
         "NF_MIX": "Yes|[JP]",
         "NF_404": "NF.Only|[US]",
-        "AMZ_EMPTY": "Failed",
+        "AMZ_V4_EMPTY": "Failed",
+        "AMZ_V6_NOAAAA": "v4Only",
+        "AMZ_V6_DNS64_TIMEOUT": "Failed",
+        "AMZ_V6_DNS64_OK": "Yes|[US]",
+        "TT_V6_NOAAAA": "v4Only",
+        "TT_V6_DNS64_OK": "Yes|[ALISG]",
         "SP_US": "Yes|[US]|Native",
         "SP_CN": "China|[CN]|RED",
         "SP_RU": "Block|[RU]",

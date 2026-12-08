@@ -2,8 +2,8 @@
 """Deterministically patch upstream xykt/IPQuality ip.sh:
 1. Remove all sponsor ads (disable show_ad, no ad*.ans / sponsor.ans fetches)
 2. Fix upstream MediaUnlockTest_Netflix (403/404 status handling, -z region fallback, empty-region guard),
-   MediaUnlockTest_PrimeVideo_Region (-sSL + empty check so IPv6/network errors report Failed, not Block),
-   and MediaUnlockTest_TikTok (STmpresult fallback typo)
+   MediaUnlockTest_PrimeVideo_Region (IPv6 no-AAAA -> v4 Only while preserving DNS64, timeout -> Failed),
+   and MediaUnlockTest_TikTok (STmpresult fallback typo, IPv6 no-AAAA -> v4 Only while preserving DNS64)
 3. Fix MediaUnlockTest_Reddit (TLS 1.3 + HTTP/2, clean headers, IPv6 CNAME fix, 200-block guard)
 4. Add MediaUnlockTest_InstagramAudio (licensed music should_mute_audio + region + GraphQL fallback,
    unified CN status when muted in CN)
@@ -20,12 +20,107 @@ import re
 import sys
 from pathlib import Path
 
-PATCH_VERSION = "v2026-12-07"
+PATCH_VERSION = "v2026-12-08"
 FORK_GIT_URL = "https://github.com/mihomoQ/IPQuality"
 
 NEW_DECLARATIONS = """declare -A instagram_audio
 declare -A meta
 declare -A spotify"""
+
+NEW_TIKTOK_FUNC = r"""function MediaUnlockTest_TikTok(){
+local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}TikTok $Font_Suffix"
+((ibar_step+=3))
+show_progress_bar "$temp_info" $((40-7-${sinfo[lmedia]}))&
+bar_pid="$!"&&disown "$bar_pid"
+trap "kill_progress_bar" RETURN
+tiktok=()
+local checkunlockurl="tiktok.com"
+local result1=$(Check_DNS_1 $checkunlockurl)
+local result3=$(Check_DNS_3 $checkunlockurl)
+local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
+local Ftmpresult rc
+Ftmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 "https://www.tiktok.com/" 2>&1)
+rc=$?
+[[ $Ftmpresult == *"Please wait..."* ]]&&{ Ftmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 "https://www.tiktok.com/explore" 2>&1); rc=$?; }
+if [ "$rc" -ne 0 ]||[[ -z $Ftmpresult || $Ftmpresult == "curl"* ]];then
+if [ "$1" = "6" ]&&{ [ "$rc" -eq 6 ]||[[ "$Ftmpresult" == *"Could not resolve host"* ]]||[ -z "$(dig AAAA www.tiktok.com +short 2>/dev/null|grep -m1 ':')" ]; };then
+tiktok[ustatus]="${smedia[v4only]}"
+else
+tiktok[ustatus]="${smedia[bad]}"
+fi
+tiktok[uregion]="${smedia[nodata]}"
+tiktok[utype]="${smedia[nodata]}"
+return
+fi
+local FRegion=$(printf '%s' "$Ftmpresult"|grep '"region":'|sed 's/.*"region"//'|cut -f2 -d'"'|head -n1)
+if [ -n "$FRegion" ];then
+tiktok[ustatus]="${smedia[yes]}"
+local ttpadding=$((7-${#FRegion}))
+((ttpadding<0))&&ttpadding=0
+local ttleft=$((ttpadding/2))
+local ttright=$((ttpadding-ttleft))
+tiktok[uregion]="$(printf "%*s%s%*s" "$ttleft" "" "[$FRegion]" "$ttright" "")"
+tiktok[utype]="$resultunlocktype"
+return
+fi
+local STmpresult
+STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com" 2>/dev/null|gunzip 2>/dev/null)
+[[ $STmpresult == *"Please wait..."* ]]&&STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com/explore" 2>/dev/null|gunzip 2>/dev/null)
+local SRegion=$(printf '%s' "$STmpresult"|grep '"region":'|sed 's/.*"region"//'|cut -f2 -d'"'|head -n1)
+if [ -n "$SRegion" ];then
+tiktok[ustatus]="${smedia[idc]}"
+local ttpadding=$((7-${#SRegion}))
+((ttpadding<0))&&ttpadding=0
+local ttleft=$((ttpadding/2))
+local ttright=$((ttpadding-ttleft))
+tiktok[uregion]="$(printf "%*s%s%*s" "$ttleft" "" "[$SRegion]" "$ttright" "")"
+tiktok[utype]="$resultunlocktype"
+return
+else
+tiktok[ustatus]="${smedia[bad]}"
+tiktok[uregion]="${smedia[nodata]}"
+tiktok[utype]="${smedia[nodata]}"
+return
+fi
+}"""
+
+NEW_AMAZON_FUNC = r"""function MediaUnlockTest_PrimeVideo_Region(){
+local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Amazon $Font_Suffix"
+((ibar_step+=3))
+show_progress_bar "$temp_info" $((40-7-${sinfo[lmedia]}))&
+bar_pid="$!"&&disown "$bar_pid"
+trap "kill_progress_bar" RETURN
+amazon=()
+local checkunlockurl="www.primevideo.com"
+local result1=$(Check_DNS_1 $checkunlockurl)
+local result3=$(Check_DNS_3 $checkunlockurl)
+local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
+local tmpresult rc
+tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL --max-time 10 "https://www.primevideo.com" 2>&1)
+rc=$?
+if [ "$rc" -ne 0 ]||[[ -z $tmpresult || $tmpresult == "curl"* ]];then
+if [ "$1" = "6" ]&&{ [ "$rc" -eq 6 ]||[[ "$tmpresult" == *"Could not resolve host"* ]]||[ -z "$(dig AAAA www.primevideo.com +short 2>/dev/null|grep -m1 ':')" ]; };then
+amazon[ustatus]="${smedia[v4only]}"
+else
+amazon[ustatus]="${smedia[bad]}"
+fi
+amazon[uregion]="${smedia[nodata]}"
+amazon[utype]="${smedia[nodata]}"
+return
+fi
+local result=$(printf '%s' "$tmpresult"|grep -o -E '"currentTerritory":\s*"[A-Z]{2}"'|head -n 1|cut -d'"' -f4)
+if [ -n "$result" ];then
+amazon[ustatus]="${smedia[yes]}"
+amazon[uregion]="  [$result]   "
+amazon[utype]="$resultunlocktype"
+return
+else
+amazon[ustatus]="${smedia[no]}"
+amazon[uregion]="${smedia[nodata]}"
+amazon[utype]="${smedia[nodata]}"
+return
+fi
+}"""
 
 NEW_NETFLIX_FUNC = r"""function MediaUnlockTest_Netflix(){
 local temp_info="$Font_Cyan$Font_B${sinfo[media]}${Font_I}Netflix $Font_Suffix"
@@ -386,6 +481,7 @@ case "$plain" in
 "APPOnly")printf '%b' "${Back_Yellow}${Font_White} APPOnly ${Font_Suffix}" ;;
 "Pending")printf '%b' "${Back_Yellow}${Font_White} Pending ${Font_Suffix}" ;;
 "NoPrem.")printf '%b' "${Back_Red}${Font_White} NoPrem. ${Font_Suffix}" ;;
+"v4Only")printf '%b' " ${Back_Gray}${Font_White} v4Only ${Font_Suffix}" ;;
 *)printf '         ' ;;
 esac
 else
@@ -400,6 +496,7 @@ case "$plain" in
 "禁会员")printf '%b' "${Back_Red}${Font_White} 禁会员 ${Font_Suffix}" ;;
 "待支持")printf '%b' "${Back_Yellow}${Font_White} 待支持 ${Font_Suffix}" ;;
 "仅APP")printf '%b' " ${Back_Yellow}${Font_White} 仅APP ${Font_Suffix}" ;;
+"仅IPv4")printf '%b' "${Back_Gray}${Font_White} 仅IPv4 ${Font_Suffix}" ;;
 *)printf '        ' ;;
 esac
 fi
@@ -539,6 +636,8 @@ def patch_content(source: str) -> str:
         "_fmt_media_row",
     ):
         text = remove_bash_function_if_present(text, fn)
+    text = re.sub(r'^Back_Gray="\\033\[100m"\n', "", text, flags=re.MULTILINE)
+    text = re.sub(r"^smedia\[v4only\]=.*\n", "", text, flags=re.MULTILINE)
     text = re.sub(r"^declare -A (?:instagram_audio|meta|spotify)\n", "", text, flags=re.MULTILINE)
     text = re.sub(r"^MediaUnlockTest_(?:InstagramAudio|Meta|Spotify) \$2\n", "", text, flags=re.MULTILINE)
     text = re.sub(
@@ -585,6 +684,21 @@ def patch_content(source: str) -> str:
             1,
         )
 
+    # 0b. Define dark-gray badge background and v4only media status labels (EN/CN)
+    if 'Back_White="\\033[47m"\n' not in text:
+        raise RuntimeError("Could not find Back_White definition in ip.sh")
+    text = text.replace(
+        'Back_White="\\033[47m"\n',
+        'Back_White="\\033[47m"\nBack_Gray="\\033[100m"\n',
+        1,
+    )
+    en_idc = 'smedia[idc]="  $Back_Yellow$Font_White IDC $Font_Suffix  "\n'
+    cn_idc = 'smedia[idc]=" $Back_Yellow$Font_White 机房 $Font_Suffix  "\n'
+    if en_idc not in text or cn_idc not in text:
+        raise RuntimeError("Could not find smedia[idc] anchors in ip.sh")
+    text = text.replace(en_idc, en_idc + 'smedia[v4only]=" $Back_Gray$Font_White v4Only $Font_Suffix"\n', 1)
+    text = text.replace(cn_idc, cn_idc + 'smedia[v4only]="$Back_Gray$Font_White 仅IPv4 $Font_Suffix"\n', 1)
+
     # 1. Insert associative array declarations right after declare -A chatgpt
     if "declare -A chatgpt\n" not in text:
         raise RuntimeError("Could not find 'declare -A chatgpt' in ip.sh")
@@ -594,22 +708,10 @@ def patch_content(source: str) -> str:
         1,
     )
 
-    # 2a. Fix upstream bugs in Netflix, AmazonPV, and TikTok
+    # 2a. Fix upstream bugs in TikTok, Netflix, and AmazonPV (including IPv6 no-AAAA -> v4only)
+    text = replace_bash_function(text, "MediaUnlockTest_TikTok", NEW_TIKTOK_FUNC)
     text = replace_bash_function(text, "MediaUnlockTest_Netflix", NEW_NETFLIX_FUNC)
-    text = text.replace(
-        'local tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sL --max-time 10 "https://www.primevideo.com" 2>&1)\n'
-        'if [[ $tmpresult == "curl"* ]];then\n'
-        'amazon[ustatus]="${smedia[bad]}"',
-        'local tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL --max-time 10 "https://www.primevideo.com" 2>&1)\n'
-        'if [[ -z $tmpresult || $tmpresult == "curl"* ]];then\n'
-        'amazon[ustatus]="${smedia[bad]}"',
-        1,
-    )
-    text = text.replace(
-        '[[ $Ftmpresult == *"Please wait..."* ]]&&STmpresult=',
-        '[[ $STmpresult == *"Please wait..."* ]]&&STmpresult=',
-        1,
-    )
+    text = replace_bash_function(text, "MediaUnlockTest_PrimeVideo_Region", NEW_AMAZON_FUNC)
 
     # 2b. Replace MediaUnlockTest_Reddit with fixed Reddit + InstagramAudio, Meta, Spotify
     text = replace_bash_function(text, "MediaUnlockTest_Reddit", NEW_MEDIA_FUNCS)
