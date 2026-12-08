@@ -104,6 +104,8 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("IPv4-only dark-gray badge support missing!")
     if 'sinfo[social]="正在检测社交平台 "' not in text or 'sinfo[social]="Checking social media "' not in text:
         raise AssertionError("Social progress bar labels missing!")
+    if 'smedia[title]="五、流媒体、社交及AI服务解锁检测"' not in text:
+        raise AssertionError("Updated Section 5 CN title missing!")
     if 'signup/public/v1/account?validate=1' not in text:
         raise AssertionError("Spotify validate=1 GET endpoint missing!")
 

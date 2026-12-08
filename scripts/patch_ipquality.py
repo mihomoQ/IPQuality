@@ -977,6 +977,22 @@ def patch_content(source: str) -> str:
     text = text.replace(cn_sinfo_ai, cn_sinfo_ai + 'sinfo[social]="正在检测社交平台 "\n', 1)
     text = text.replace(cn_sinfo_lai, cn_sinfo_lai + "sinfo[lsocial]=17\n", 1)
 
+    # 0d. Update Section 5 title to include social platforms (EN/CN)
+    for old_t, new_t in [
+        (
+            'smedia[title]="5. Accessibility check for media and AI services"\n',
+            'smedia[title]="5. Accessibility check for media, social and AI services"\n',
+        ),
+        (
+            'smedia[title]="五、流媒体及AI服务解锁检测"\n',
+            'smedia[title]="五、流媒体、社交及AI服务解锁检测"\n',
+        ),
+    ]:
+        if old_t in text:
+            text = text.replace(old_t, new_t, 1)
+        elif new_t not in text:
+            raise RuntimeError(f"Could not find smedia[title] anchor: {old_t.strip()}")
+
     # 1. Insert associative array declarations right after declare -A chatgpt
     if "declare -A chatgpt\n" not in text:
         raise RuntimeError("Could not find 'declare -A chatgpt' in ip.sh")
