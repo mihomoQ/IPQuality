@@ -766,6 +766,51 @@ def patch_content(source: str) -> str:
     # 2b. Replace MediaUnlockTest_Reddit with fixed Reddit + InstagramAudio, Meta, Spotify
     text = replace_bash_function(text, "MediaUnlockTest_Reddit", NEW_MEDIA_FUNCS)
 
+    # 2c. Surgically patch OpenAITest (keep upstream flow, fix HK/CN unsupported_country falsely reporting APPOnly, pass -$1 to cdn-cgi/trace)
+    old_trace = 'local countryCode="$(curl $CurlARG --max-time 10 -sS https://chat.openai.com/cdn-cgi/trace 2>&1|grep "loc="|awk -F= \'{print $2}\')"'
+    new_trace = 'local countryCode="$(curl $CurlARG -$1 --max-time 10 -sS https://chat.openai.com/cdn-cgi/trace 2>&1|grep "loc="|awk -F= \'{print $2}\'|tr -d \'\\r\')"'
+    if old_trace in text:
+        text = text.replace(old_trace, new_trace, 1)
+    elif new_trace not in text:
+        raise RuntimeError("Could not find OpenAITest cdn-cgi/trace anchor in ip.sh")
+    old_openai_branches = (
+        'elif [ -n "$result2" ]&&[ -n "$result1" ];then\n'
+        'chatgpt[ustatus]="${smedia[no]}"\n'
+        'chatgpt[uregion]="${smedia[nodata]}"\n'
+        'chatgpt[utype]="${smedia[nodata]}"\n'
+        'elif [ -z "$result1" ]&&[ -n "$result2" ]&&[[ $tmpresult1 != "curl"* ]];then\n'
+        'chatgpt[ustatus]="${smedia[web]}"\n'
+        'chatgpt[uregion]="  [$countryCode]   "\n'
+        'chatgpt[utype]="$resultunlocktype"\n'
+        'elif [ -n "$result1" ]&&[ -z "$result2" ];then\n'
+        'chatgpt[ustatus]="${smedia[app]}"\n'
+        'chatgpt[uregion]="  [$countryCode]   "\n'
+        'chatgpt[utype]="$resultunlocktype"\n'
+    )
+    new_openai_branches = (
+        'elif [ -n "$result1" ];then\n'
+        'countryCode="${countryCode^^}"\n'
+        'if [ "$countryCode" = "CN" ];then\n'
+        'chatgpt[ustatus]="${smedia[cn]}"\n'
+        'chatgpt[uregion]="  $Font_Red[CN]$Font_Green   "\n'
+        'elif [[ "$countryCode" =~ ^[A-Z]{2}$ ]];then\n'
+        'chatgpt[ustatus]="${smedia[no]}"\n'
+        'chatgpt[uregion]="  [$countryCode]   "\n'
+        'else\n'
+        'chatgpt[ustatus]="${smedia[no]}"\n'
+        'chatgpt[uregion]="${smedia[nodata]}"\n'
+        'fi\n'
+        'chatgpt[utype]="${smedia[nodata]}"\n'
+        'elif [ -z "$result1" ]&&[ -n "$result2" ]&&[[ $tmpresult1 != "curl"* ]];then\n'
+        'chatgpt[ustatus]="${smedia[web]}"\n'
+        'chatgpt[uregion]="  [$countryCode]   "\n'
+        'chatgpt[utype]="$resultunlocktype"\n'
+    )
+    if old_openai_branches in text:
+        text = text.replace(old_openai_branches, new_openai_branches, 1)
+    elif new_openai_branches not in text:
+        raise RuntimeError("Could not find OpenAITest status branches in ip.sh")
+
     # 3. Replace show_media with 5+5 aligned grid (<= 72 cols)
     text = replace_bash_function(text, "show_media", NEW_SHOW_MEDIA)
 
@@ -804,9 +849,13 @@ def patch_content(source: str) -> str:
         'media_updates+=".Media |= . * { Youtube: { Region: \\"$(clean_ansi "${youtube[uregion]}"|tr -d \'[]\')\\" } } | "\n',
     )
 
-    # 7. Add InstagramAudio, Meta, and Spotify fields to save_json()
+    # 7. Add InstagramAudio, Meta, and Spotify fields to save_json() (and sanitize ANSI before stripping brackets for ChatGPT too)
+    text = text.replace(
+        'media_updates+=".Media |= . * { ChatGPT: { Region: \\"$(clean_ansi "${chatgpt[uregion]//[][]/}")\\" } } | "\n',
+        'media_updates+=".Media |= . * { ChatGPT: { Region: \\"$(clean_ansi "${chatgpt[uregion]}"|tr -d \'[]\')\\" } } | "\n',
+    )
     json_status_anchor = 'media_updates+=".Media |= . * { ChatGPT: { Status: \\"$(clean_ansi "${chatgpt[ustatus]:-null}")\\" } } | "\n'
-    json_region_anchor = 'media_updates+=".Media |= . * { ChatGPT: { Region: \\"$(clean_ansi "${chatgpt[uregion]//[][]/}")\\" } } | "\n'
+    json_region_anchor = 'media_updates+=".Media |= . * { ChatGPT: { Region: \\"$(clean_ansi "${chatgpt[uregion]}"|tr -d \'[]\')\\" } } | "\n'
     json_type_anchor = 'media_updates+=".Media |= . * { ChatGPT: { Type: \\"$(clean_ansi "${chatgpt[utype]:-null}")\\" } } | "\n'
 
     for anchor, addition in [

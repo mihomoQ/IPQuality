@@ -1975,21 +1975,26 @@ code=$(curl $CurlARG -$1 -o /dev/null -sS --max-time 10 \
 -w "%{http_code}" 2>&1)
 [[ $code != "403" ]]&&result1=""
 fi
-local countryCode="$(curl $CurlARG --max-time 10 -sS https://chat.openai.com/cdn-cgi/trace 2>&1|grep "loc="|awk -F= '{print $2}')"
+local countryCode="$(curl $CurlARG -$1 --max-time 10 -sS https://chat.openai.com/cdn-cgi/trace 2>&1|grep "loc="|awk -F= '{print $2}'|tr -d '\r')"
 if [ -z "$result2" ]&&[ -z "$result1" ]&&[[ $tmpresult1 != "curl"* ]]&&[[ $tmpresult2 != "curl"* ]];then
 chatgpt[ustatus]="${smedia[yes]}"
 chatgpt[uregion]="  [$countryCode]   "
 chatgpt[utype]="$resultunlocktype"
-elif [ -n "$result2" ]&&[ -n "$result1" ];then
+elif [ -n "$result1" ];then
+countryCode="${countryCode^^}"
+if [ "$countryCode" = "CN" ];then
+chatgpt[ustatus]="${smedia[cn]}"
+chatgpt[uregion]="  $Font_Red[CN]$Font_Green   "
+elif [[ "$countryCode" =~ ^[A-Z]{2}$ ]];then
+chatgpt[ustatus]="${smedia[no]}"
+chatgpt[uregion]="  [$countryCode]   "
+else
 chatgpt[ustatus]="${smedia[no]}"
 chatgpt[uregion]="${smedia[nodata]}"
+fi
 chatgpt[utype]="${smedia[nodata]}"
 elif [ -z "$result1" ]&&[ -n "$result2" ]&&[[ $tmpresult1 != "curl"* ]];then
 chatgpt[ustatus]="${smedia[web]}"
-chatgpt[uregion]="  [$countryCode]   "
-chatgpt[utype]="$resultunlocktype"
-elif [ -n "$result1" ]&&[ -z "$result2" ];then
-chatgpt[ustatus]="${smedia[app]}"
 chatgpt[uregion]="  [$countryCode]   "
 chatgpt[utype]="$resultunlocktype"
 elif [[ $tmpresult1 == "curl"* ]]&&[ -n "$result2" ];then
@@ -2845,7 +2850,7 @@ media_updates+=".Media |= . * { Netflix: { Region: \"$(clean_ansi "${netflix[ure
 media_updates+=".Media |= . * { Youtube: { Region: \"$(clean_ansi "${youtube[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { AmazonPrimeVideo: { Region: \"$(clean_ansi "${amazon[uregion]//[][]/}")\" } } | "
 media_updates+=".Media |= . * { Reddit: { Region: \"$(clean_ansi "${reddit[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { ChatGPT: { Region: \"$(clean_ansi "${chatgpt[uregion]//[][]/}")\" } } | "
+media_updates+=".Media |= . * { ChatGPT: { Region: \"$(clean_ansi "${chatgpt[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { InstagramAudio: { Region: \"$(clean_ansi "${instagram_audio[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { Meta: { Region: \"$(clean_ansi "${meta[uregion]}"|tr -d '[]')\" } } | "
 media_updates+=".Media |= . * { Spotify: { Region: \"$(clean_ansi "${spotify[uregion]}"|tr -d '[]')\" } } | "

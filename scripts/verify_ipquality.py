@@ -338,6 +338,38 @@ printf 'SP_403=%s\n' "$(clean_ansi "${spotify[ustatus]}")"
 curl(){ printf '\n000'; }
 MediaUnlockTest_Spotify 4
 printf 'SP_ERR=%s\n' "$(clean_ansi "${spotify[ustatus]}")"
+
+# 12. ChatGPT HK residential (unsupported_country + 403 + ios without VPN) -> Block|[HK] (NOT APPOnly!)
+curl(){
+  if [[ "$*" == *"cookie_requirements"* ]]; then printf '{"error":{"code":"unsupported_country"}}'
+  elif [[ "$*" == *"ios.chat.openai.com"* ]]; then printf '{"cf_details":"Request is not allowed.","type":"dc"}'
+  elif [[ "$*" == *"favicon.ico"* ]]; then printf '403'
+  elif [[ "$*" == *"cdn-cgi/trace"* ]]; then printf 'loc=HK\n'
+  fi
+}
+OpenAITest 4
+printf 'GPT_HK=%s|%s\n' "$(clean_ansi "${chatgpt[ustatus]}")" "$(clean_ansi "${chatgpt[uregion]}")"
+
+# 13. ChatGPT CN (unsupported_country + 403 + loc=CN) -> China|[CN]|RED
+curl(){
+  if [[ "$*" == *"cookie_requirements"* ]]; then printf '{"error":{"code":"unsupported_country"}}'
+  elif [[ "$*" == *"ios.chat.openai.com"* ]]; then printf '{"cf_details":"Request is not allowed."}'
+  elif [[ "$*" == *"favicon.ico"* ]]; then printf '403'
+  elif [[ "$*" == *"cdn-cgi/trace"* ]]; then printf 'loc=CN\n'
+  fi
+}
+OpenAITest 4
+printf 'GPT_CN=%s|%s|%s\n' "$(clean_ansi "${chatgpt[ustatus]}")" "$(clean_ansi "${chatgpt[uregion]}")" "$([[ "${chatgpt[uregion]}" == *"$Font_Red[CN]"* ]] && echo RED || echo NORED)"
+
+# 14. ChatGPT US datacenter (supported country + ios VPN) -> WebOnly|[US]
+curl(){
+  if [[ "$*" == *"cookie_requirements"* ]]; then printf '{"cookie_consent_required":false}'
+  elif [[ "$*" == *"ios.chat.openai.com"* ]]; then printf 'Please turn off your VPN'
+  elif [[ "$*" == *"cdn-cgi/trace"* ]]; then printf 'loc=US\n'
+  fi
+}
+OpenAITest 4
+printf 'GPT_WEB=%s|%s\n' "$(clean_ansi "${chatgpt[ustatus]}")" "$(clean_ansi "${chatgpt[uregion]}")"
 """
     res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
     if res.returncode != 0:
@@ -362,6 +394,9 @@ printf 'SP_ERR=%s\n' "$(clean_ansi "${spotify[ustatus]}")"
         "SP_RU": "Block|[RU]",
         "SP_403": "Block",
         "SP_ERR": "Failed",
+        "GPT_HK": "Block|[HK]",
+        "GPT_CN": "China|[CN]|RED",
+        "GPT_WEB": "WebOnly|[US]",
     }
     for k, exp in expected.items():
         if got.get(k) != exp:
