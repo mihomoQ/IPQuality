@@ -1,5 +1,5 @@
 #!/bin/bash
-script_version="v2026-12-08"
+script_version="v2026-12-09"
 check_bash(){
 if ((BASH_VERSINFO[0]<4));then
 echo "ERROR: Bash version is lower than 4.0!"
@@ -228,6 +228,7 @@ smedia[web]="$Back_Yellow$Font_White WebOnly $Font_Suffix"
 smedia[app]="$Back_Yellow$Font_White APPOnly $Font_Suffix"
 smedia[idc]="  $Back_Yellow$Font_White IDC $Font_Suffix  "
 smedia[v4only]=" $Back_Gray$Font_White v4Only $Font_Suffix"
+smedia[limited]="$Back_Yellow$Font_White Limited $Font_Suffix"
 smedia[native]="$Back_Green$Font_White Native $Font_Suffix "
 smedia[dns]="$Back_Yellow$Font_White ViaDNS $Font_Suffix "
 smedia[nodata]="         "
@@ -356,6 +357,7 @@ smedia[web]="$Back_Yellow$Font_White 仅网页 $Font_Suffix "
 smedia[app]=" $Back_Yellow$Font_White 仅APP $Font_Suffix "
 smedia[idc]=" $Back_Yellow$Font_White 机房 $Font_Suffix  "
 smedia[v4only]="$Back_Gray$Font_White 仅IPv4 $Font_Suffix"
+smedia[limited]="$Back_Yellow$Font_White 受约束 $Font_Suffix "
 smedia[native]=" $Back_Green$Font_White 原生 $Font_Suffix  "
 smedia[dns]="  $Back_Yellow$Font_White DNS $Font_Suffix  "
 smedia[nodata]="         "
