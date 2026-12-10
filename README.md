@@ -35,7 +35,7 @@ bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) 
 
 - **移除所有赞助广告**：彻底关闭 `show_ad()`，零广告横幅、零额外广告请求。
 - **全面修复上游已知检测 Bug**：
-  - **Reddit**：补全 `--http2 --tlsv1.3` 与精简浏览器请求头，修复 IPv6 `dig AAAA` 误取 CNAME 与拦截页误判。
+  - **Reddit**：同步上游三档风控分级（`解锁` / `受约束` / `屏蔽`），保留精简浏览器请求头、IPv6 `dig AAAA` 防 CNAME 误取与 `200` 拦截页兜底。
   - **TikTok**：精准提取 `webapp.app-context` 两位国家码（不再误抓 `ALISG` / `sg-tiktok` 机房名），支持香港 `/hk/about` 识别为 `屏蔽 [HK]`，IPv6 无 AAAA 显示暗灰 `仅IPv4`（兼容 DNS64）。
   - **Disney+ / YouTube / Netflix / AmazonPV / ChatGPT**：修复 Disney+ `/devices` 403 误报失败与 `jq` 吐 `null`、YouTube 硬编码老 Cookie、AmazonPV 禁区/送中漏判与 IPv6 `仅IPv4`、ChatGPT 香港/大陆误报 `仅APP` 与 IPv6 `trace` 串台、Netflix `403`/`404` 状态与地区兜底。
 - **新增 3 项解锁检测**：

@@ -78,10 +78,10 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("shead[git] was not updated to https://github.com/mihomoQ/IPQuality")
     if 'shead[git]="https://github.com/xykt/IPQuality"' in text:
         raise AssertionError("Upstream xykt/IPQuality shead[git] still present!")
-    if 'script_version="v2026-12-08"' not in text:
-        # Allow future upstream dates > v2026-12-08
+    if 'script_version="v2026-12-10"' not in text:
+        # Allow future upstream dates > v2026-12-10
         m_ver = re.search(r'^script_version="(v\d{4}-\d{2}-\d{2})"$', text, re.MULTILINE)
-        if not m_ver or m_ver.group(1) < "v2026-12-08":
+        if not m_ver or m_ver.group(1) < "v2026-12-10":
             raise AssertionError(f"script_version too old or missing: {m_ver.group(1) if m_ver else None}")
     if 'shead[bash]=""' not in text:
         raise AssertionError("shead[bash] was not cleared")
@@ -140,8 +140,8 @@ disney=([ustatus]="${{smedia[yes]}}" [uregion]="  [HK]   " [utype]="${{smedia[dn
 netflix=([ustatus]="${{smedia[org]}}" [uregion]="  [US]   " [utype]="${{smedia[dns]}}")
 youtube=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 amazon=([ustatus]="${{smedia[v4only]}}" [uregion]="${{smedia[nodata]}}" [utype]="${{smedia[nodata]}}")
-chatgpt=([ustatus]="${{smedia[web]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
-reddit=([ustatus]="${{smedia[no]}}" [uregion]="  [HK]   " [utype]="${{smedia[nodata]}}")
+chatgpt=([ustatus]="${{smedia[no]}}" [uregion]="  [HK]   " [utype]="${{smedia[nodata]}}")
+reddit=([ustatus]="${{smedia[limited]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 instagram_audio=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
 meta=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
 spotify=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
@@ -163,11 +163,15 @@ show_media
                 raise AssertionError("Expected green 原生 and yellow DNS background badges in cn show_media")
             if "\x1b[100m\x1b[37m 仅IPv4 \x1b[0m" not in out:
                 raise AssertionError("Expected dark-gray 仅IPv4 badge in cn show_media")
+            if "\x1b[43m\x1b[37m 受约束 \x1b[0m" not in out:
+                raise AssertionError("Expected yellow 受约束 badge in cn show_media")
         else:
             if "\x1b[42m\x1b[37m Native \x1b[0m" not in out or "\x1b[43m\x1b[37m ViaDNS \x1b[0m" not in out:
                 raise AssertionError("Expected green Native and yellow ViaDNS background badges in en show_media")
             if "\x1b[100m\x1b[37m v4Only \x1b[0m" not in out:
                 raise AssertionError("Expected dark-gray v4Only badge in en show_media")
+            if "\x1b[43m\x1b[37m Limited \x1b[0m" not in out:
+                raise AssertionError("Expected yellow Limited badge in en show_media")
 
         lines = [line.lstrip("\r") for line in out.splitlines()]
         divider_cols = set()
@@ -408,6 +412,27 @@ printf 'YT_CN=%s|%s|%s\n' "$(clean_ansi "${youtube[ustatus]}")" "$(clean_ansi "$
 curl(){ printf '{"requestCountry":{"id":"SG"}} Oh no!\n404'; return 0; }
 MediaUnlockTest_Netflix 4
 printf 'NF_REQCC=%s|%s\n' "$(clean_ansi "${netflix[ustatus]}")" "$(clean_ansi "${netflix[uregion]}")"
+
+# 19. Reddit 3-tier: Step 1 200 -> Yes|[US], Step 1 403 + Step 2 tls1.3 200 -> Limited|[JP], Both 403 -> Block, 200 block page -> Block
+curl(){ printf '<div country="US">ok</div>\n200'; return 0; }
+MediaUnlockTest_Reddit 4
+printf 'RD_YES=%s|%s\n' "$(clean_ansi "${reddit[ustatus]}")" "$(clean_ansi "${reddit[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"--tlsv1.3"* ]]; then printf '<div country="JP">ok</div>\n200'
+  else printf 'Forbidden\n403'
+  fi
+}
+MediaUnlockTest_Reddit 4
+printf 'RD_LIMITED=%s|%s\n' "$(clean_ansi "${reddit[ustatus]}")" "$(clean_ansi "${reddit[uregion]}")"
+
+curl(){ printf 'Forbidden\n403'; return 0; }
+MediaUnlockTest_Reddit 4
+printf 'RD_BLOCK=%s\n' "$(clean_ansi "${reddit[ustatus]}")"
+
+curl(){ printf 'Whoa there, pardner!\n200'; return 0; }
+MediaUnlockTest_Reddit 4
+printf 'RD_200BLK=%s\n' "$(clean_ansi "${reddit[ustatus]}")"
 """
     res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
     if res.returncode != 0:
@@ -442,6 +467,10 @@ printf 'NF_REQCC=%s|%s\n' "$(clean_ansi "${netflix[ustatus]}")" "$(clean_ansi "$
         "YT_RU": "NoPrem.|[RU]",
         "YT_CN": "China|[CN]|RED",
         "NF_REQCC": "NF.Only|[SG]",
+        "RD_YES": "Yes|[US]",
+        "RD_LIMITED": "Limited|[JP]",
+        "RD_BLOCK": "Block",
+        "RD_200BLK": "Block",
     }
     for k, exp in expected.items():
         if got.get(k) != exp:
@@ -506,7 +535,7 @@ printf 'SPOTIFY=%s|%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi 
         raise AssertionError(f"Live Meta check missing 2-letter region: {meta_r}")
 
     reddit_r = results.get("REDDIT", [])
-    if not reddit_r or reddit_r[0] not in ("Yes", "Block"):
+    if not reddit_r or reddit_r[0] not in ("Yes", "Limited", "Block"):
         raise AssertionError(f"Live Reddit check unexpected result: {reddit_r}")
 
     ig_r = results.get("IGAUDIO", [])
