@@ -1,51 +1,46 @@
-# IPQuality（去广告优化版）
+# IPQuality
 
-基于 [xykt/IPQuality](https://github.com/xykt/IPQuality) 的**去广告优化版 IP 质量体检脚本**，涵盖基础信息、IP 类型属性、多库风险评分与风险因子、流媒体/AI/社交解锁检测以及邮局连通性与 400+ 黑名单检测。
+基于 [xykt/IPQuality](https://github.com/xykt/IPQuality) 自用修改的去广告优化版 IP 质量检测脚本，通过 GitHub Actions 每 6 小时自动同步上游更新。
 
-## 测试命令
+## 使用方法
 
 ```bash
-# 默认双栈检测
+bash <(curl -sL https://ba.sh/ipquality)
+```
+
+备用地址（GitHub Raw）：
+
+```bash
 bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh)
 ```
 
-常用参数：
+### 常用参数
 
-```bash
-# 仅检测 IPv4 / 仅检测 IPv6
-bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) -4
-bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) -6
+直接跟在命令后面即可，例如 `bash <(curl -sL https://ba.sh/ipquality) -4 -E`：
 
-# 英文报告
-bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) -E
+| 参数 | 说明 |
+| :--- | :--- |
+| `-4` / `-6` | 仅检测 IPv4 / IPv6 |
+| `-E` | 输出英文报告 |
+| `-i eth0` | 指定出口网卡 |
+| `-x <proxy>` | 指定 HTTP / SOCKS5 代理 |
+| `-f` | 显示完整 IP 地址 |
+| `-p` | 隐私模式（不上传报告） |
+| `-j` | 输出 JSON 格式 |
 
-# 指定出口网卡 / 代理服务器
-bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) -i eth0
-bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) -x socks5://user:pass@host:port
+## 和原版的区别
 
-# 展示完整 IP / 隐私模式（不上传报告）/ 输出 JSON
-bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) -f
-bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) -p
-bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh) -j
-```
+- 去掉了所有赞助广告和广告位请求
+- 第五板块新增 `IGAudio`、`Meta`、`Spotify` 三项检测，改为 5×2 双栏排版，终端和截图更紧凑
+- 修复了一批流媒体与社交平台的检测问题：
+  - Reddit 保留三档判定（`解锁` / `受约束` / `屏蔽`），修复 IPv6 探测与拦截页误判
+  - TikTok 修正地区提取，不再误抓机房标识，补充香港屏蔽识别
+  - ChatGPT 修复香港/大陆误报 `仅APP` 及双栈环境串台
+  - 修复 Disney+、YouTube、Netflix、AmazonPV 的部分 403、空值与送中误报；TikTok 和 AmazonPV 在无 AAAA 的纯 IPv6 下标记为 `仅IPv4`
+  - 被屏蔽或送中（`CN`）的地区统一标红，同时保证 JSON 输出干净无转义残留
 
-> 配套沙箱综合测试脚本：[mihomoQ/NodeQuality](https://github.com/mihomoQ/NodeQuality)（去广告版 NQ，默认集成此脚本）。
-
-## 相对上游的主要优化
-
-- **移除所有赞助广告**：彻底关闭 `show_ad()`，零广告横幅、零额外广告请求。
-- **全面修复上游已知检测 Bug**：
-  - **Reddit**：同步上游三档风控分级（`解锁` / `受约束` / `屏蔽`），保留精简浏览器请求头、IPv6 `dig AAAA` 防 CNAME 误取与 `200` 拦截页兜底。
-  - **TikTok**：精准提取 `webapp.app-context` 两位国家码（不再误抓 `ALISG` / `sg-tiktok` 机房名），支持香港 `/hk/about` 识别为 `屏蔽 [HK]`，IPv6 无 AAAA 显示暗灰 `仅IPv4`（兼容 DNS64）。
-  - **Disney+ / YouTube / Netflix / AmazonPV / ChatGPT**：修复 Disney+ `/devices` 403 误报失败与 `jq` 吐 `null`、YouTube 硬编码老 Cookie、AmazonPV 禁区/送中漏判与 IPv6 `仅IPv4`、ChatGPT 香港/大陆误报 `仅APP` 与 IPv6 `trace` 串台、Netflix `403`/`404` 状态与地区兜底。
-- **新增 3 项解锁检测**：
-  - **IGAudio**：Instagram 版权音乐解锁检测（免硬编码 Cookie 与旧接口限流）。
-  - **Meta**：Facebook / Meta 系识别国家检测（三级官方页面兜底）。
-  - **Spotify**：Spotify 地区归属、服务开放与送中检测（采用 `validate=1` 接口，避免旧注册接口 `320` 误报）。
-- **状态口径统一与送中标红**：YouTube / Meta / IGAudio / Spotify 识别为 `CN` 导致不可用时统一标为 `中国` + 红色 `[CN]`，同时保证 JSON 导出纯净无 ANSI 残留。
-- **5×2 双栏紧凑排版**：第 5 板块重排为 5 行 71/72 列镜像双栏布局，兼顾终端与截图美观。
-- **自动同步上游提交**：通过 GitHub Actions 每 6 小时自动同步 `xykt/IPQuality` 新提交，遇冲突时自动无损重打补丁并执行实网验证。
+配套的去广告版 NQ：[mihomoQ/NodeQuality](https://github.com/mihomoQ/NodeQuality)
 
 ## 致谢
 
-- 上游项目：[xykt/IPQuality](https://github.com/xykt/IPQuality)
+感谢原项目 [xykt/IPQuality](https://github.com/xykt/IPQuality)。
