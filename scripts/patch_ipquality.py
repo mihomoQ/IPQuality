@@ -4,7 +4,7 @@
 2. Fix upstream MediaUnlockTest_Netflix (403/404 status handling, -z region fallback, empty-region guard),
    MediaUnlockTest_PrimeVideo_Region (IPv6 no-AAAA -> v4 Only while preserving DNS64, timeout -> Failed),
    and MediaUnlockTest_TikTok (STmpresult fallback typo, IPv6 no-AAAA -> v4 Only while preserving DNS64)
-3. Fix MediaUnlockTest_Reddit (3-tier Yes/Limited/Block grading matching upstream + clean headers, IPv6 CNAME fix, 200-block guard)
+3. Fix MediaUnlockTest_Reddit (single-step TLS 1.3 2-tier Yes/Block grading with --tls-max 1.3 + fallback, clean headers, IPv6 CNAME fix, 200-block guard)
 4. Add MediaUnlockTest_InstagramAudio (licensed music should_mute_audio + region + GraphQL fallback,
    unified CN status when muted in CN)
 5. Add MediaUnlockTest_Meta (Facebook/Meta GeoIP country with CN/送中 red highlight)
@@ -20,8 +20,10 @@ import re
 import sys
 from pathlib import Path
 
-PATCH_VERSION = "v2026-12-10"
+PATCH_VERSION = "v2026-12-11"
 FORK_GIT_URL = "https://github.com/mihomoQ/IPQuality"
+FORK_BASH_CN = "bash <(curl -sL https://ba.sh/IPQuality)"
+FORK_BASH_EN = "bash <(curl -sL https://ba.sh/IPQuality) -E"
 
 NEW_DECLARATIONS = """declare -A instagram_audio
 declare -A meta
@@ -454,7 +456,7 @@ local checkunlockurl="reddit.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result2=$(Check_DNS_2 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result2)
-local resp http_code1="" http_code2="" html="" region=""
+local resp http_code="" html="" region=""
 local resolve_opt=""
 if [ "$1" = "6" ];then
 local dual_ipv6
@@ -469,58 +471,47 @@ reddit[utype]="${smedia[nodata]}"
 return
 fi
 fi
-resp=$(curl $CurlARG -$1 -sL --http2 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat" 2>/dev/null)
-http_code1=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
+resp=$(curl $CurlARG -$1 -sL --http2 --tlsv1.3 --tls-max 1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat" 2>/dev/null)
+http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
 html=$(printf '%s' "$resp"|sed '$d')
-if [ "$http_code1" = "200" ]&&grep -qiE "blocked by network security|Whoa there, pardner" <<<"$html";then
-http_code1="403"
+if [ -z "$http_code" ]||[ "$http_code" = "000" ];then
+resp=$(curl $CurlARG -$1 -sL --http2 --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat" 2>/dev/null)
+http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
+html=$(printf '%s' "$resp"|sed '$d')
 fi
-if [ "$http_code1" = "000" ]||[ -z "$http_code1" ];then
-reddit[ustatus]="${smedia[bad]}"
+if [ "$http_code" = "200" ];then
+if grep -qiE "blocked by network security|Whoa there, pardner" <<<"$html";then
+http_code="403"
+else
+region=$(grep -oE 'country="[^"]+"' <<<"$html"|sed -n 's/^country="\([^"]*\)"$/\1/p'|grep -m1 .)
+fi
+fi
+case "$http_code" in
+000|"")reddit[ustatus]="${smedia[bad]}"
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
-return
-fi
-if [ "$http_code1" != "200" ];then
-resp=$(curl $CurlARG -$1 -sL --http2 --tlsv1.3 --tls-max 1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat" 2>/dev/null)
-http_code2=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
-html=$(printf '%s' "$resp"|sed '$d')
-if [ -z "$http_code2" ]||[ "$http_code2" = "000" ];then
-resp=$(curl $CurlARG -$1 -sL --http2 --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat" 2>/dev/null)
-http_code2=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
-html=$(printf '%s' "$resp"|sed '$d')
-fi
-if [ "$http_code2" = "200" ]&&grep -qiE "blocked by network security|Whoa there, pardner" <<<"$html";then
-http_code2="403"
-fi
-fi
-if [ "$http_code1" = "200" ]||[ "$http_code2" = "200" ];then
-region=$(grep -oE 'country="[^"]+"' <<<"$html"|sed -n 's/^country="\([^"]*\)"$/\1/p'|grep -m1 .)
-local reg_cell="${smedia[nodata]}"
+;;
+403)reddit[ustatus]="${smedia[no]}"
+reddit[uregion]="${smedia[nodata]}"
+reddit[utype]="${smedia[nodata]}"
+;;
+200)reddit[ustatus]="${smedia[yes]}"
 if [[ "$region" =~ ^[A-Za-z]{2}$ ]];then
 region="${region^^}"
 if [ "$region" = "CN" ];then
-reg_cell="  $Font_Red[CN]$Font_Green   "
+reddit[uregion]="  $Font_Red[CN]$Font_Green   "
 else
-reg_cell="  [$region]   "
+reddit[uregion]="  [$region]   "
 fi
-fi
-if [ "$http_code1" = "200" ];then
-reddit[ustatus]="${smedia[yes]}"
 else
-reddit[ustatus]="${smedia[limited]}"
+reddit[uregion]="${smedia[nodata]}"
 fi
-reddit[uregion]="$reg_cell"
 reddit[utype]="$resultunlocktype"
-elif [ "$http_code2" = "403" ];then
-reddit[ustatus]="${smedia[no]}"
+;;
+*)reddit[ustatus]="${smedia[bad]}"
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
-else
-reddit[ustatus]="${smedia[bad]}"
-reddit[uregion]="${smedia[nodata]}"
-reddit[utype]="${smedia[nodata]}"
-fi
+esac
 }
 function MediaUnlockTest_InstagramAudio(){
 local temp_info="$Font_Cyan$Font_B${sinfo[social]}${Font_I}IGAudio $Font_Suffix"
@@ -950,12 +941,22 @@ def patch_content(source: str) -> str:
         'shead[git]="https://github.com/xykt/IPQuality"',
         f'shead[git]="{FORK_GIT_URL}"',
     )
-    text = re.sub(
-        r'^shead\[bash\]=".*"$',
-        'shead[bash]=""',
+    text, en_bash_cnt = re.subn(
+        r'^(shead\[ver\]="Version: \$script_version"\n)shead\[bash\]=".*"$',
+        rf'\1shead[bash]="{FORK_BASH_EN}"',
         text,
+        count=1,
         flags=re.MULTILINE,
     )
+    text, cn_bash_cnt = re.subn(
+        r'^(shead\[ver\]="脚本版本：\$script_version"\n)shead\[bash\]=".*"$',
+        rf'\1shead[bash]="{FORK_BASH_CN}"',
+        text,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if en_bash_cnt != 1 or cn_bash_cnt != 1:
+        raise RuntimeError(f"Could not update EN/CN shead[bash] in ip.sh (en={en_bash_cnt}, cn={cn_bash_cnt})")
     if 'if [[ -n ${shead[bash]} ]];then\n' not in text:
         text = text.replace(
             'calc_padding "${shead[bash]}" 72\n'

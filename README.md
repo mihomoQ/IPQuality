@@ -5,7 +5,7 @@
 ## 使用方法
 
 ```bash
-bash <(curl -sL https://ba.sh/ipquality)
+bash <(curl -sL https://ba.sh/IPQuality)
 ```
 
 备用地址（GitHub Raw）：
@@ -16,7 +16,7 @@ bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh)
 
 ### 常用参数
 
-参数直接附加在命令后即可，例如 `bash <(curl -sL https://ba.sh/ipquality) -4 -E`：
+参数直接附加在命令后即可，例如 `bash <(curl -sL https://ba.sh/IPQuality) -4 -E`：
 
 | 参数 | 说明 |
 | :--- | :--- |
@@ -33,7 +33,7 @@ bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh)
 - 移除所有赞助广告及相关请求
 - 第五板块新增 `IGAudio`、`Meta`、`Spotify` 三项检测，调整为 5×2 双栏布局，适配终端与截图宽度
 - 修复多项流媒体与社交平台的检测逻辑：
-  - Reddit 支持三档状态判定（`解锁` / `受约束` / `屏蔽`），修复 IPv6 探测与拦截页误判
+  - Reddit 采用 TLS 1.3 两档判定（`解锁` / `屏蔽`），避免正常 IP 因默认握手被误判，并修复 IPv6 探测与拦截页识别
   - TikTok 修正地区代码提取，避免误识别机房标识，并补充香港地区屏蔽识别
   - ChatGPT 修复香港与大陆地区误报 `仅APP` 及双栈请求协议混用问题
   - 修复 Disney+、YouTube、Netflix、AmazonPV 的部分 403、空值与送中误判；TikTok 与 AmazonPV 在无 AAAA 记录的 IPv6 环境下标记为 `仅IPv4`
