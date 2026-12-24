@@ -551,11 +551,20 @@ printf 'NET_FALLBACK=%s\n' "${prov[prefix]}"
 IP="2001:8b0:fc63::1"
 curl(){
   if [[ "$*" == *"rdap.org"* ]]; then
-    printf '{"objectClassName":"ip network","port43":"whois.ripe.net","name":"UNSPECIFIED-NETNAME","type":"ASSIGNED","cidr0_cidrs":[{"v6prefix":"2001:8b0:fc63::","length":48}],"events":[{"eventAction":"registration","eventDate":"2026-01-01T00:00:00Z"}],"entities":[{"roles":["registrant"],"handle":"AA","vcardArray":["vcard",[["fn",{},"text","AA"]]]},{"roles":["administrative"],"handle":"AAUK","vcardArray":["vcard",[["fn",{},"text","Unspecified contact details"]]]}]}'
+    printf '{"objectClassName":"ip network","port43":"whois.ripe.net","name":"UNSPECIFIED-NETNAME","type":"ASSIGNED","cidr0_cidrs":[{"v6prefix":"2001:8b0:fc63::","length":48}],"events":[{"eventAction":"registration","eventDate":"2026-01-01T00:00:00Z"}],"entities":[{"roles":["registrant"],"handle":"AA","vcardArray":["vcard",[["kind",{},"text","individual"],["fn",{},"text","AA"]]]},{"roles":["administrative","technical"],"handle":"AAUK","vcardArray":["vcard",[["kind",{},"text","individual"],["fn",{},"text","Unspecified contact details"]]]},{"roles":["abuse"],"handle":"AAIS1-RIPE","vcardArray":["vcard",[["kind",{},"text","group"],["fn",{},"text","AAISP Support"]]],"entities":[{"roles":["administrative"],"handle":"REVK","vcardArray":["vcard",[["kind",{},"text","individual"],["fn",{},"text","Rev Adrian Kennard"]]]}]}]}'
   fi
 }
 db_provenance 6
 printf 'RDAP_REDACTED=%s|%s|%s|%s\n' "${prov[rir]}" "${prov[prefix]}" "${prov[org]}" "${prov[reg_year]}"
+
+IP="202.96.128.86"
+curl(){
+  if [[ "$*" == *"rdap.org"* ]]; then
+    printf '{"objectClassName":"ip network","port43":"whois.apnic.net","name":"CHINANET-GD","type":"ALLOCATED PORTABLE","cidr0_cidrs":[{"v4prefix":"202.96.128.0","length":17}],"entities":[{"roles":["technical"],"handle":"IC83-AP","vcardArray":["vcard",[["kind",{},"text","individual"],["fn",{},"text","IPMASTER CHINANET-GD"]]]},{"roles":["administrative"],"handle":"CH93-AP","vcardArray":["vcard",[["kind",{},"text","individual"],["fn",{},"text","Chinanet Hostmaster"]]]}]}'
+  fi
+}
+db_provenance 4
+printf 'RDAP_SKIP_INDIV=%s\n' "${prov[org]}"
 
 IP="198.51.100.10"
 curl(){
@@ -597,6 +606,7 @@ printf 'RDAP_TRIM_STRIP=%s\n' "${prov[org]}"
         assert pgot.get("RDAP_NIR") == "LACNIC|Belarus Telecom LLC||allocated|130.17.208.0/20", f"Unexpected NIR/lease/alloc: {pgot}"
         assert pgot.get("NET_FALLBACK") == "185.158.248.0/24", f"Expected RIPEstat prefix fallback: {pgot}"
         assert pgot.get("RDAP_REDACTED") == "RIPE|2001:8b0:fc63::/48||2026", f"Placeholder RDAP contact was not stripped: {pgot}"
+        assert pgot.get("RDAP_SKIP_INDIV") == "CHINANET-GD", f"Individual admin/tech contact should not override netname: {pgot}"
         assert pgot.get("RDAP_KEEP_NC") == "Namecheap, Inc.", f"False-positive placeholder strip on Namecheap: {pgot}"
         assert pgot.get("RDAP_KEEP_NOCIX") == "Nocix LLC", f"False-positive placeholder strip on Nocix: {pgot}"
         assert pgot.get("RDAP_KEEP_HM") == "Hostmaster LLC", f"False-positive placeholder strip on Hostmaster LLC: {pgot}"

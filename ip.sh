@@ -937,6 +937,9 @@ def pick_cidr($cs; $t):
     ([ $cs[]? | select((.v6prefix|type)=="string" and ((.length|tonumber? // -1) >= 0) and ((.length|tonumber? // 999) <= 128)) | "\(.v6prefix)/\(.length|tonumber)" ][0] // "")
   end;
 def all_ents: [ .. | objects | select(has("roles") and (.roles|type=="array")) ];
+def top_ents: [ (.entities // [])[]? | select(type=="object" and has("roles") and (.roles|type=="array")) ];
+def vkind: (([.vcardArray[1][]? | select(.[0]=="kind") | .[3]][0] // "") | ascii_downcase);
+def vfn: ([.vcardArray[1][]? | select(.[0]=="fn") | .[3]][0] // "");
 def detect_rir($s):
   if ($s|test("arin")) then "ARIN"
   elif ($s|test("ripe")) then "RIPE"
@@ -953,14 +956,15 @@ def good_fn($fn; $h):
 (detect_rir($p43) | if . != "" then . else detect_rir($lhref) end) as $rir |
 (pick_cidr(.cidr0_cidrs // []; $ip)) as $pfx |
 (all_ents) as $ents |
-([ $ents[] | select((.roles|index("registrant")) or ((.handle // "")|test("^ORG-";"i"))) |
-   .handle as $h |
-   ([.vcardArray[1][]? | select(.[0]=="fn") | .[3]][0] // "") as $fn |
-   select(good_fn($fn; $h)) | ($fn|clean) ][0] //
- [ $ents[] | select((.roles|index("administrative")) or (.roles|index("technical"))) |
-   .handle as $h |
-   ([.vcardArray[1][]? | select(.[0]=="fn") | .[3]][0] // "") as $fn |
-   select(good_fn($fn; $h)) | ($fn|clean) ][0] //
+(top_ents) as $tents |
+([ $tents[] | select((( .roles|index("registrant")) or ((.handle // "")|test("^ORG-";"i"))) and (vkind == "org")) |
+   .handle as $h | vfn as $fn | select(good_fn($fn; $h)) | ($fn|clean) ][0] //
+ [ $tents[] | select((( .roles|index("registrant")) or ((.handle // "")|test("^ORG-";"i"))) and (vkind != "individual")) |
+   .handle as $h | vfn as $fn | select(good_fn($fn; $h)) | ($fn|clean) ][0] //
+ [ $tents[] | select((.roles|index("registrant")) or ((.handle // "")|test("^ORG-";"i"))) |
+   .handle as $h | vfn as $fn | select(good_fn($fn; $h)) | ($fn|clean) ][0] //
+ [ $tents[] | select(((.roles|index("administrative")) or (.roles|index("technical"))) and (vkind != "individual")) |
+   .handle as $h | vfn as $fn | select(good_fn($fn; $h)) | ($fn|clean) ][0] //
  ((.name // "")|clean | if is_placeholder(.) then "" else . end)) as $org |
 ([ .events[]? | select(.eventAction=="registration") | (.eventDate // "")[0:4] | select(test("^[12][0-9]{3}$") and . != "1970") ][0] //
  [ .events[]? | select(.eventAction=="last changed") | (.eventDate // "")[0:4] | select(test("^[12][0-9]{3}$") and . != "1970") ][0] // "") as $yr |
