@@ -41,8 +41,6 @@ Back_Gray="\033[100m"
 Font_Suffix="\033[0m"
 Font_LineClear="\033[2K"
 Font_LineUp="\033[1A"
-declare ADLines
-declare -A aad
 declare IP=""
 declare IPhide
 declare fullIP=0
@@ -111,9 +109,7 @@ declare useNIC=""
 declare usePROXY=""
 declare CurlARG=""
 declare UA_Browser
-declare rawgithub
-declare Media_Cookie
-declare IATA_Database
+declare rawgithub=""
 shelp_lines=(
 "IP QUALITY CHECK SCRIPT IP质量体检脚本"
 "Parameters 参数运行: bash <(curl -sL https://ba.sh/IPQuality) [-4] [-6] [-f] [-h] [-i iface] [-j] [-l language] [-n] [-o outputpath] [-p] [-S] [-x proxy] [-y] [-E]"
@@ -620,10 +616,10 @@ local timeout=2
 local http_code
 http_code=$(curl $CurlARG -s -o /dev/null -w "%{http_code}" --connect-timeout "$timeout" "$url" 2>/dev/null)
 if [[ $http_code == "204" ]];then
-rawgithub="https://github.com/xykt/IPQuality/raw/"
+rawgithub="https://raw.githubusercontent.com/mihomoQ/IPQuality/"
 return 0
 else
-rawgithub="https://testingcf.jsdelivr.net/gh/xykt/IPQuality@"
+rawgithub="https://testingcf.jsdelivr.net/gh/mihomoQ/IPQuality@"
 return 1
 fi
 }
@@ -644,20 +640,10 @@ IPV4work=0
 return 1
 fi
 }
-is_private_ipv4(){
-local ip_address=$1
-if [[ -z $ip_address ]];then
-return 0
-fi
-if [[ $ip_address =~ ^10\. ]]||[[ $ip_address =~ ^172\.(1[6-9]|2[0-9]|3[0-1])\. ]]||[[ $ip_address =~ ^192\.168\. ]]||[[ $ip_address =~ ^127\. ]]||[[ $ip_address =~ ^0\. ]]||[[ $ip_address =~ ^22[4-9]\. ]]||[[ $ip_address =~ ^23[0-9]\. ]];then
-return 0
-fi
-return 1
-}
 get_ipv4(){
 local response
 IPV4=""
-local API_NET=("ipinfo.io/ip" "myip.check.place" "ip.sb" "ping0.cc" "icanhazip.com" "api64.ipify.org" "ifconfig.co" "ident.me")
+local API_NET=("ipinfo.io/ip" "ip.sb" "icanhazip.com" "api64.ipify.org" "ifconfig.co" "ident.me")
 for p in "${API_NET[@]}";do
 response=$(curl $CurlARG -s4 --max-time 2 "$p")
 if [[ $? -eq 0 && $response =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]];then
@@ -683,16 +669,6 @@ else
 IPV6work=0
 return 1
 fi
-}
-is_private_ipv6(){
-local address=$1
-if [[ -z $address ]];then
-return 0
-fi
-if [[ $address =~ ^fe80: ]]||[[ $address =~ ^fc00: ]]||[[ $address =~ ^fd00: ]]||[[ $address =~ ^2001:db8: ]]||[[ $address == ::1 ]]||[[ $address =~ ^::ffff: ]]||[[ $address =~ ^2002: ]]||[[ $address =~ ^2001: ]];then
-return 0
-fi
-return 1
 }
 get_ipv6(){
 local response
@@ -1235,7 +1211,10 @@ ipinfo[tor]=$(echo "$RESPONSE"|jq -r '.data.privacy.tor')
 ipinfo[vpn]=$(echo "$RESPONSE"|jq -r '.data.privacy.vpn')
 ipinfo[server]=$(echo "$RESPONSE"|jq -r '.data.privacy.hosting')
 local ISO3166=""
-[[ $mode_lite -eq 1 ]]&&ISO3166=$(curl $tmpcurlarg -sL -m 10 "${rawgithub}main/ref/iso3166.json")
+if [[ $mode_lite -eq 1 ]];then
+[ -z "${rawgithub:-}" ]&&check_connectivity
+ISO3166=$(curl $tmpcurlarg -sL -m 10 "${rawgithub}main/ref/iso3166.json")
+fi
 ipinfo[asn]=$(echo "$RESPONSE"|jq -r '.data.asn.asn'|sed 's/^AS//')
 ipinfo[org]=$(echo "$RESPONSE"|jq -r '.data.asn.name')
 ipinfo[city]=$(echo "$RESPONSE"|jq -r '.data.city')
@@ -2630,10 +2609,6 @@ chatgpt[uregion]="${smedia[nodata]}"
 chatgpt[utype]="${smedia[nodata]}"
 fi
 }
-get_sorted_mx_records(){
-local domain=$1
-dig +short MX $domain|sort -n|head -1|awk '{print $2}'
-}
 _probe_smtp_mx(){
 local mx="$1" ver="$2" use_curl_smtp="$3"
 local fam=""
@@ -3555,13 +3530,6 @@ show_help(){
 echo -ne "\r$shelp\n"
 exit 0
 }
-show_ad(){
-ADLines=0
-}
-read_ref(){
-Media_Cookie=""
-IATA_Database="${rawgithub}main/ref/iata-icao.csv"
-}
 clean_ansi(){
 local input="$1"
 input=$(echo "$input"|sed 's/\\033/\x1b/g')
@@ -3668,12 +3636,10 @@ score_updates+=".Score |= . + { IP2LOCATION: \"$(_jstr "${ip2location[score]:-nu
 score_updates+=".Score |= . + { SCAMALYTICS: \"$(_jstr "${scamalytics[score]:-null}")\" } | "
 score_updates+=".Score |= . + { ipapi: \"$(_jstr "${ipapi[score]:-null}")\" } | "
 score_updates+=".Score |= . + { AbuseIPDB: \"$(_jstr "${abuseipdb[score]:-null}")\" } | "
-score_updates+=".Score |= . + { IPQS: \"$(_jstr "${ipqs[ipqs]:-null}")\" } | "
 score_updates+=".Score |= . + { ProxyCheck: \"$(_jstr "${proxycheck[score]:-null}")\" } | "
 factor_updates+=$(factor_bool "${ip2location[countrycode]}" "IP2LOCATION" "CountryCode")
 factor_updates+=$(factor_bool "${ipapi[countrycode]}" "ipapi" "CountryCode")
 factor_updates+=$(factor_bool "${ipregistry[countrycode]}" "ipregistry" "CountryCode")
-factor_updates+=$(factor_bool "${ipqs[countrycode]}" "IPQS" "CountryCode")
 factor_updates+=$(factor_bool "${scamalytics[countrycode]}" "SCAMALYTICS" "CountryCode")
 factor_updates+=$(factor_bool "${ipdata[countrycode]}" "ipdata" "CountryCode")
 factor_updates+=$(factor_bool "${ipinfo[countrycode]}" "IPinfo" "CountryCode")
@@ -3681,7 +3647,6 @@ factor_updates+=$(factor_bool "${proxycheck[countrycode]}" "ProxyCheck" "Country
 factor_updates+=$(factor_bool "${ip2location[proxy]}" "IP2LOCATION" "Proxy")
 factor_updates+=$(factor_bool "${ipapi[proxy]}" "ipapi" "Proxy")
 factor_updates+=$(factor_bool "${ipregistry[proxy]}" "ipregistry" "Proxy")
-factor_updates+=$(factor_bool "${ipqs[proxy]}" "IPQS" "Proxy")
 factor_updates+=$(factor_bool "${scamalytics[proxy]}" "SCAMALYTICS" "Proxy")
 factor_updates+=$(factor_bool "${ipdata[proxy]}" "ipdata" "Proxy")
 factor_updates+=$(factor_bool "${ipinfo[proxy]}" "IPinfo" "Proxy")
@@ -3689,7 +3654,6 @@ factor_updates+=$(factor_bool "${proxycheck[proxy]}" "ProxyCheck" "Proxy")
 factor_updates+=$(factor_bool "${ip2location[tor]}" "IP2LOCATION" "Tor")
 factor_updates+=$(factor_bool "${ipapi[tor]}" "ipapi" "Tor")
 factor_updates+=$(factor_bool "${ipregistry[tor]}" "ipregistry" "Tor")
-factor_updates+=$(factor_bool "${ipqs[tor]}" "IPQS" "Tor")
 factor_updates+=$(factor_bool "${scamalytics[tor]}" "SCAMALYTICS" "Tor")
 factor_updates+=$(factor_bool "${ipdata[tor]}" "ipdata" "Tor")
 factor_updates+=$(factor_bool "${ipinfo[tor]}" "IPinfo" "Tor")
@@ -3697,7 +3661,6 @@ factor_updates+=$(factor_bool "${proxycheck[tor]}" "ProxyCheck" "Tor")
 factor_updates+=$(factor_bool "${ip2location[vpn]}" "IP2LOCATION" "VPN")
 factor_updates+=$(factor_bool "${ipapi[vpn]}" "ipapi" "VPN")
 factor_updates+=$(factor_bool "${ipregistry[vpn]}" "ipregistry" "VPN")
-factor_updates+=$(factor_bool "${ipqs[vpn]}" "IPQS" "VPN")
 factor_updates+=$(factor_bool "${scamalytics[vpn]}" "SCAMALYTICS" "VPN")
 factor_updates+=$(factor_bool "${ipdata[vpn]}" "ipdata" "VPN")
 factor_updates+=$(factor_bool "${ipinfo[vpn]}" "IPinfo" "VPN")
@@ -3705,7 +3668,6 @@ factor_updates+=$(factor_bool "${proxycheck[vpn]}" "ProxyCheck" "VPN")
 factor_updates+=$(factor_bool "${ip2location[server]}" "IP2LOCATION" "Server")
 factor_updates+=$(factor_bool "${ipapi[server]}" "ipapi" "Server")
 factor_updates+=$(factor_bool "${ipregistry[server]}" "ipregistry" "Server")
-factor_updates+=$(factor_bool "${ipqs[server]}" "IPQS" "Server")
 factor_updates+=$(factor_bool "${scamalytics[server]}" "SCAMALYTICS" "Server")
 factor_updates+=$(factor_bool "${ipdata[server]}" "ipdata" "Server")
 factor_updates+=$(factor_bool "${ipinfo[server]}" "IPinfo" "Server")
@@ -3713,7 +3675,6 @@ factor_updates+=$(factor_bool "${proxycheck[server]}" "ProxyCheck" "Server")
 factor_updates+=$(factor_bool "${ip2location[abuser]}" "IP2LOCATION" "Abuser")
 factor_updates+=$(factor_bool "${ipapi[abuser]}" "ipapi" "Abuser")
 factor_updates+=$(factor_bool "${ipregistry[abuser]}" "ipregistry" "Abuser")
-factor_updates+=$(factor_bool "${ipqs[abuser]}" "IPQS" "Abuser")
 factor_updates+=$(factor_bool "${scamalytics[abuser]}" "SCAMALYTICS" "Abuser")
 factor_updates+=$(factor_bool "${ipdata[abuser]}" "ipdata" "Abuser")
 factor_updates+=$(factor_bool "${ipinfo[abuser]}" "IPinfo" "Abuser")
@@ -3721,7 +3682,6 @@ factor_updates+=$(factor_bool "${proxycheck[abuser]}" "ProxyCheck" "Abuser")
 factor_updates+=$(factor_bool "${ip2location[robot]}" "IP2LOCATION" "Robot")
 factor_updates+=$(factor_bool "${ipapi[robot]}" "ipapi" "Robot")
 factor_updates+=$(factor_bool "${ipregistry[robot]}" "ipregistry" "Robot")
-factor_updates+=$(factor_bool "${ipqs[robot]}" "IPQS" "Robot")
 factor_updates+=$(factor_bool "${scamalytics[robot]}" "SCAMALYTICS" "Robot")
 factor_updates+=$(factor_bool "${ipdata[robot]}" "ipdata" "Robot")
 factor_updates+=$(factor_bool "${ipinfo[robot]}" "IPinfo" "Robot")
@@ -3924,12 +3884,6 @@ check_mail "$ver"
 fi
 fi
 [ "${mode_json:-0}" -eq 0 ]&&[ -t 2 ]&&echo -ne "$Font_LineClear" 1>&2
-if [ $ver -eq 4 ]||[[ $IPV4work -eq 0 || $IPV4check -eq 0 ]];then
-for ((i=0; i<ADLines; i++));do
-echo -ne "$Font_LineUp" 1>&2
-echo -ne "$Font_LineClear" 1>&2
-done
-fi
 if [[ $mode_lite -eq 0 ]];then
 local ip_report=$(show_head
 show_basic
@@ -3982,8 +3936,6 @@ if [[ $ERRORcode -ne 0 ]];then
 echo -ne "\r$Font_B$Font_Red${swarn[$ERRORcode]}$Font_Suffix\n"
 exit $ERRORcode
 fi
-check_connectivity
-read_ref
 if [[ $IPV4check -ne 0 && $IPV6check -ne 0 ]];then
 _init_work_root
 _ip_d=$(mktemp -d "${_WORK_ROOT}/XXXXXX" 2>/dev/null)
@@ -4021,7 +3973,6 @@ echo -ne "\r$Font_B$Font_Red${swarn[$ERRORcode]}$Font_Suffix\n"
 exit $ERRORcode
 fi
 [[ $mode_json -eq 0 ]]&&[ -t 1 ]&&clear
-ADLines=0
 [[ $IPV4work -ne 0 && $IPV4check -ne 0 ]]&&check_IP "$IPV4" 4
 [[ $IPV6work -ne 0 && $IPV6check -ne 0 ]]&&check_IP "$IPV6" 6
 _emit_json_outputs

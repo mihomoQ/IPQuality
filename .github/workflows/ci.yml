@@ -22,5 +22,5 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify patch idempotency, jq JSON/provenance/ProxyCheck, layout, and live probes
+      - name: Verify syntax, AGPL-3.0 hygiene, jq JSON/ProxyCheck, layout, and live probes
         run: python3 scripts/verify_ipquality.py ip.sh --require-jq --live

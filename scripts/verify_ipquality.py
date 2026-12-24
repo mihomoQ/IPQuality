@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify patched ip.sh: syntax, idempotency, zero ads, 72-col 5+5 layout alignment, red CN, JSON, and live probes."""
+"""Verify ip.sh: syntax, AGPL-3.0 hygiene, zero ads/dead code, 72-col layout, red CN, JSON, and live probes."""
 
 from __future__ import annotations
 
@@ -15,8 +15,6 @@ import unicodedata
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-
-from patch_ipquality import patch_content
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -64,21 +62,18 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError(f"{script_path} contains CR bytes; must be pure LF.")
     text = raw.decode("utf-8")
 
-    # 1. Idempotency
-    if patch_content(text) != text:
-        raise AssertionError("patch_ipquality.py is not idempotent on ip.sh")
-
-    # 2. Zero ad references & strict AGPL-3.0 baseline hygiene (zero XYCS-1.0 contamination)
+    # 1. Zero ad references, dead code & strict AGPL-3.0 baseline hygiene (zero XYCS-1.0 contamination)
     if re.search(r"ref/(?:ad[^\s\"']*|sponsor)\.ans", text):
         raise AssertionError("Found sponsor/ad .ans reference in ip.sh")
-    if re.search(r"^[ \t]*show_ad[ \t]*;?[ \t]*$", text, re.MULTILINE):
-        raise AssertionError("Found active standalone show_ad call in ip.sh")
+    for dead_tok in ("show_ad(", "read_ref(", "is_private_ipv4(", "is_private_ipv6(", "get_sorted_mx_records(", "ADLines", "IATA_Database", "Media_Cookie", "ipqs["):
+        if dead_tok in text:
+            raise AssertionError(f"Dead code token still present in ip.sh: {dead_tok}")
     if "XYCS-1.0" in text or "Sponsorship Preservation" in text:
         raise AssertionError("Found XYCS-1.0 text in ip.sh; must remain strictly on AGPL-3.0 baseline!")
     if "GNU Affero General Public License v3.0 (AGPL-3.0)" not in text:
         raise AssertionError("Missing AGPL-3.0 modification notice header in ip.sh!")
-    if "https://Check.Place" in text or "https://IP.Check.Place" in text or "xykt/IPQuality/main/" in text:
-        raise AssertionError("Mutable upstream Check.Place / xykt main URL still present in ip.sh!")
+    if "https://Check.Place" in text or "https://IP.Check.Place" in text or "xykt/IPQuality/main/" in text or "xykt/IPQuality/raw/" in text or "xykt/IPQuality@" in text:
+        raise AssertionError("Mutable upstream Check.Place / xykt URL still present in ip.sh!")
     repo_root = script_path.resolve().parent
     lic_path = repo_root / "LICENSE"
     if not lic_path.is_file():
@@ -86,11 +81,19 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
     lic_norm = lic_path.read_bytes().replace(b"\r\n", b"\n")
     if hashlib.sha256(lic_norm).hexdigest() != "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef":
         raise AssertionError("LICENSE does not match verbatim GNU AGPLv3 SHA-256!")
-    en_readme = repo_root / "README_EN.md"
-    if en_readme.is_file() and "XYCS-1.0" in en_readme.read_text("utf-8", errors="replace"):
-        raise AssertionError("README_EN.md contains XYCS-1.0 text!")
-    if (repo_root / "scripts" / "sync_upstream.sh").exists():
-        raise AssertionError("scripts/sync_upstream.sh must be removed to prevent re-importing post-12-12 XYCS-1.0 commits!")
+    for forbidden_rel in (
+        "res",
+        "README_EN.md",
+        ".github/FUNDING.yml",
+        "scripts/sync_upstream.sh",
+        "scripts/patch_ipquality.py",
+        "ref/sponsor.ans",
+        "ref/cookies.txt",
+        "ref/dnsbl.list",
+        "ref/iata-icao.csv",
+    ):
+        if (repo_root / forbidden_rel).exists():
+            raise AssertionError(f"Unused/forbidden legacy path still exists: {forbidden_rel}")
 
     # 3. Required functions, header metadata & bug-fix assertions present
     if 'shead[git]="https://github.com/mihomoQ/IPQuality"' not in text:
@@ -189,9 +192,6 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("Hardened OpenAITest checks missing!")
     if '_emit_json_outputs' not in text or '[ -t 1 ]&&clear' not in text:
         raise AssertionError("Safe JSON / clear guard missing!")
-    patcher_src = (script_path.parent / "scripts" / "patch_ipquality.py").read_text("utf-8")
-    if "Twitterbot/1.0" in patcher_src or "facebookexternalhit" in patcher_src:
-        raise AssertionError("Dead crawler UA strings still present in patch_ipquality.py!")
 
     # 4. Syntax check + instant -h check (zero network)
     res = run_bash(bash_bin, ["-n", str(script_path)])
@@ -204,7 +204,7 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
     if "-S" not in hout or "https://ba.sh/IPQuality" not in hout:
         raise AssertionError(f"Unexpected ip.sh -h output:\n{hout}")
 
-    print("[PASS] Static checks, zero ads, idempotency, bash -n, instant -h")
+    print("[PASS] Static checks, zero ads/dead code, AGPL-3.0 hygiene, bash -n, instant -h")
     return text
 
 
@@ -456,13 +456,6 @@ printf 'DNS3_HIJACK=%s\n' "$(Check_DNS_3 hijack.example)"
         if dgot.get(k) != exp:
             raise AssertionError(f"Check_DNS test {k} mismatch: expected {exp!r}, got {dgot.get(k)!r}")
     print("[PASS] Check_DNS_1/2/3 tests (fake-IP, proxy skip, Cloudflare 2-A native, wildcard cross-check)")
-
-    # Verify show_ad produces zero output and ADLines=0
-    ad_driver = prefix + 'ADLines=99; show_ad; printf "%s" "$ADLines"'
-    ad_res = run_bash(bash_bin, ["-s"], stdin_data=ad_driver.encode("utf-8"))
-    if ad_res.returncode != 0 or ad_res.stdout != b"0" or ad_res.stderr != b"":
-        raise AssertionError(f"show_ad check failed: rc={ad_res.returncode} out={ad_res.stdout!r} err={ad_res.stderr!r}")
-    print("[PASS] show_ad no-op check (ADLines=0, 0 output)")
 
     # Verify save_json cleanly strips red [CN] ANSI to pure "CN" and includes Spotify/Meta/InstagramAudio
     jq_check = run_bash(bash_bin, ["-c", "command -v jq >/dev/null 2>&1"])
