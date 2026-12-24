@@ -23,7 +23,7 @@ bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh)
 | **三、风险评分** | `IP2Location`、`Scamalytics`、`ipapi`、`AbuseIPDB`、`ProxyCheck`（0–100 风险分） |
 | **四、风险因子** | 7 家权威库交叉核验地区漂移、代理、Tor、VPN、机房、滥用与机器人 |
 | **五、流媒体 / 社交 / AI** | 5×2 双栏：`TikTok`、`Disney+`、`Netflix`、`YouTube`、`AmazonPV`、`ChatGPT`、`Reddit`、`IGAudio`、`Meta`、`Spotify` |
-| **六、邮局与黑名单** | 11 家主流邮局并发 25 端口 ESMTP 三态检测（`+` 可用 / `!` 拒收 / `-` 不可达）与 40 个活跃 IPv4 DNSBL（含 Spamhaus 权威直查与命中列表） |
+| **六、邮局与黑名单** | 11 家主流邮局并发 25 端口 ESMTP 三态检测（`+` 可用 / `!` 拒收 / `-` 不可达），支持 **51 个活跃 IPv4** 与 **7 个原生 IPv6** DNSBL（含 Spamhaus 权威直查与命中列表） |
 
 ## 常用参数
 

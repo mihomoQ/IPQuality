@@ -155,17 +155,22 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("Batch B proxy normalization or stage concurrency missing!")
     if 'routing-history' in text or 'Reverse DNS:' in text or '反向解析：' in text or '_mask_ptr' in text:
         raise AssertionError("Removed BGP routing-history / Reverse DNS / _mask_ptr still present in ip.sh!")
-    if 'dig -4 +noall +comments +answer' not in text or 'auth.spamrats.com' not in text:
-        raise AssertionError("Spamhaus dig -4 fallback or expanded DNSBL missing!")
-    m_rbl = re.search(r'local -a rbl_zones=\((.*?)\)', text, re.S)
-    if not m_rbl:
-        raise AssertionError("Could not find rbl_zones array in ip.sh!")
-    rbl_list = re.findall(r'"([^"]+)"', m_rbl.group(1))
-    if len(rbl_list) != 39 or len(set(rbl_list)) != 39:
-        raise AssertionError(f"Expected 39 unique rbl_zones (+ Spamhaus = 40), got count={len(rbl_list)} unique={len(set(rbl_list))}")
-    for retired in ("0spam-killlist.fusionzero.com", "access.redhawk.org", "blackholes.five-ten-sg.com", "dev.null.dk"):
-        if retired in rbl_list:
+    if 'dig $fam +noall +comments +answer' not in text or 'auth.spamrats.com' not in text or 'bl.ipv6.spameatingmonkey.net' not in text:
+        raise AssertionError("Spamhaus protocol-aware fallback or expanded IPv4/IPv6 DNSBLs missing!")
+    rbl_blocks = [b for b in re.findall(r'rbl_zones=\((.*?)\)', text, re.S) if b.strip()]
+    if len(rbl_blocks) != 2:
+        raise AssertionError(f"Expected 2 rbl_zones blocks (IPv4 + IPv6), got {len(rbl_blocks)}")
+    v4_list = re.findall(r'"([^"]+)"', rbl_blocks[0])
+    v6_list = re.findall(r'"([^"]+)"', rbl_blocks[1])
+    if len(v4_list) != 50 or len(set(v4_list)) != 50:
+        raise AssertionError(f"Expected 50 unique IPv4 rbl_zones (+ Spamhaus = 51), got count={len(v4_list)} unique={len(set(v4_list))}")
+    if len(v6_list) != 6 or len(set(v6_list)) != 6:
+        raise AssertionError(f"Expected 6 unique IPv6 rbl_zones (+ Spamhaus = 7), got count={len(v6_list)} unique={len(set(v6_list))}")
+    for retired in ("0spam-killlist.fusionzero.com", "access.redhawk.org", "blackholes.five-ten-sg.com", "dev.null.dk", "bsb.empty.us", "rbl.iprange.net", "ipv6.blacklist.woody.ch"):
+        if retired in v4_list or retired in v6_list:
             raise AssertionError(f"Retired MultiRBL R.I.P. zone still present: {retired}")
+    if "bl.suomispam.net" in v6_list:
+        raise AssertionError("bl.suomispam.net failed IPv6 RFC 5782 check and must not be in IPv6 rbl_zones!")
     if '${Font_Black}+${Font_Suffix}' not in text:
         raise AssertionError("Single-line 72-col upstream-style mail pill format missing!")
     if '_jstr "$(clean_ansi "${tiktok[uregion]}"' not in text:
@@ -542,6 +547,48 @@ curl(){
 }
 db_provenance 4
 printf 'NET_FALLBACK=%s\n' "${prov[prefix]}"
+
+IP="2001:8b0:fc63::1"
+curl(){
+  if [[ "$*" == *"rdap.org"* ]]; then
+    printf '{"objectClassName":"ip network","port43":"whois.ripe.net","name":"UNSPECIFIED-NETNAME","type":"ASSIGNED","cidr0_cidrs":[{"v6prefix":"2001:8b0:fc63::","length":48}],"events":[{"eventAction":"registration","eventDate":"2026-01-01T00:00:00Z"}],"entities":[{"roles":["registrant"],"handle":"AA","vcardArray":["vcard",[["fn",{},"text","AA"]]]},{"roles":["administrative"],"handle":"AAUK","vcardArray":["vcard",[["fn",{},"text","Unspecified contact details"]]]}]}'
+  fi
+}
+db_provenance 6
+printf 'RDAP_REDACTED=%s|%s|%s|%s\n' "${prov[rir]}" "${prov[prefix]}" "${prov[org]}" "${prov[reg_year]}"
+
+IP="198.51.100.10"
+curl(){
+  if [[ "$*" == *"rdap.org"* ]]; then
+    printf '{"objectClassName":"ip network","port43":"whois.arin.net","name":"NAMECHEAP-NET","type":"DIRECT ALLOCATION","cidr0_cidrs":[{"v4prefix":"198.51.100.0","length":24}],"entities":[{"roles":["registrant"],"handle":"NC-1","vcardArray":["vcard",[["fn",{},"text","Namecheap, Inc."]]]}]}'
+  fi
+}
+db_provenance 4
+printf 'RDAP_KEEP_NC=%s\n' "${prov[org]}"
+
+curl(){
+  if [[ "$*" == *"rdap.org"* ]]; then
+    printf '{"objectClassName":"ip network","port43":"whois.arin.net","name":"NOCIX-NET","type":"DIRECT ALLOCATION","cidr0_cidrs":[{"v4prefix":"198.51.100.0","length":24}],"entities":[{"roles":["registrant"],"handle":"NX-1","vcardArray":["vcard",[["fn",{},"text","Nocix LLC"]]]}]}'
+  fi
+}
+db_provenance 4
+printf 'RDAP_KEEP_NOCIX=%s\n' "${prov[org]}"
+
+curl(){
+  if [[ "$*" == *"rdap.org"* ]]; then
+    printf '{"objectClassName":"ip network","port43":"whois.ripe.net","name":"UA-HOSTMASTER","type":"ASSIGNED PI","cidr0_cidrs":[{"v4prefix":"198.51.100.0","length":24}],"entities":[{"roles":["registrant"],"handle":"HM-1","vcardArray":["vcard",[["fn",{},"text","Hostmaster LLC"]]]}]}'
+  fi
+}
+db_provenance 4
+printf 'RDAP_KEEP_HM=%s\n' "${prov[org]}"
+
+curl(){
+  if [[ "$*" == *"rdap.org"* ]]; then
+    printf '{"objectClassName":"ip network","port43":"whois.ripe.net","name":"  Unspecified contact details  ","type":"ASSIGNED","cidr0_cidrs":[{"v4prefix":"198.51.100.0","length":24}],"entities":[{"roles":["administrative"],"handle":"HM-ROLE","vcardArray":["vcard",[["fn",{},"text","  Hostmaster  "]]]}]}'
+  fi
+}
+db_provenance 4
+printf 'RDAP_TRIM_STRIP=%s\n' "${prov[org]}"
 """
         pres = run_bash(bash_bin, ["-s"], stdin_data=prov_driver.encode("utf-8"))
         if pres.returncode != 0:
@@ -549,7 +596,12 @@ printf 'NET_FALLBACK=%s\n' "${prov[prefix]}"
         pgot = dict(line.split("=", 1) for line in pres.stdout.decode("utf-8").splitlines() if "=" in line)
         assert pgot.get("RDAP_NIR") == "LACNIC|Belarus Telecom LLC||allocated|130.17.208.0/20", f"Unexpected NIR/lease/alloc: {pgot}"
         assert pgot.get("NET_FALLBACK") == "185.158.248.0/24", f"Expected RIPEstat prefix fallback: {pgot}"
-        print("[PASS] db_provenance jq tests (RDAP NIR/ALLOCATION/admin fallback, larus false-positive fixed, RIPEstat prefix fallback)")
+        assert pgot.get("RDAP_REDACTED") == "RIPE|2001:8b0:fc63::/48||2026", f"Placeholder RDAP contact was not stripped: {pgot}"
+        assert pgot.get("RDAP_KEEP_NC") == "Namecheap, Inc.", f"False-positive placeholder strip on Namecheap: {pgot}"
+        assert pgot.get("RDAP_KEEP_NOCIX") == "Nocix LLC", f"False-positive placeholder strip on Nocix: {pgot}"
+        assert pgot.get("RDAP_KEEP_HM") == "Hostmaster LLC", f"False-positive placeholder strip on Hostmaster LLC: {pgot}"
+        assert pgot.get("RDAP_TRIM_STRIP") == "", f"Whitespace-padded placeholder was not stripped: {pgot}"
+        print("[PASS] db_provenance jq tests (RDAP NIR/ALLOCATION/admin fallback, redacted placeholder strip + non-placeholder guard, RIPEstat prefix fallback)")
 
         # Verify ipregistry CN-HK / bare 91 / Chinese SAR -> HK/MO, mainland CN-GD -> CN, and radius-free Google Maps URL
         sar_driver = prefix + r"""
@@ -1032,6 +1084,10 @@ printf 'DBL_PARK=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 
 printf 'DBL_WL1=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.1\n' 0 'bl.example' 0)"
 printf 'DBL_0SPAM1=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.1\n' 0 'bl.0spam.org' 0)"
 printf 'DBL_0SPAMC=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.2.0\n' 0 'bl.0spam.org' 0)"
+printf 'DBL_SPF2=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.2\n' 0 'dnsbl.spfbl.net' 0)"
+printf 'DBL_SPF4=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.4\n' 0 'dnsbl.spfbl.net' 0)"
+printf 'DBL_SUOMI2=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.2\n' 0 'bl.suomispam.net' 0)"
+printf 'DBL_SUOMI3=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.3\n' 0 'bl.suomispam.net' 0)"
 printf 'DBL_BL2=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.2\n' 0 'bl.spamcop.net' 0)"
 printf 'DBL_BL43=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.43\n' 0 'auth.spamrats.com' 0)"
 printf 'DBL_MK10=%s\n' "$(_dnsbl_classify $';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.10\n' 0 'rbl.blockedservers.com' 0)"
@@ -1083,6 +1139,29 @@ dig(){
 }
 check_dnsbl_parallel "1.2.3.4"
 printf 'DBL_AGG=%s|%s|%s|%s|%s|%s\n' "${smail[t]}" "${smail[c]}" "${smail[m]}" "${smail[b]}" "${smail[bl_hits]}" "${smail[mk_hits]}"
+
+printf 'REV_V6=%s\n' "$(_rev_ipv6 '2001:8b0:fc63::1')"
+printf 'REV_V6_TEST=%s\n' "$(_rev_ipv6 '::ffff:7f00:2')"
+printf 'REV_V6_MAPPED=%s\n' "$(_rev_ipv6 '::ffff:127.0.0.2')"
+printf 'REV_V6_BAD=%s\n' "$(_rev_ipv6 '2001:db8::12345' || echo INVALID)"
+dig(){
+  if [[ "$*" == *"NS zen.spamhaus.org"* ]]; then printf 'a.gns.spamhaus.org.\n'
+  elif [[ "$*" == *"@a.gns.spamhaus.org"* ]]; then return 9
+  elif [[ "$*" == *"2.0.0.0.0.0.f.7.f.f.f.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.zen.spamhaus.org"* ]]; then printf '127.0.0.2\n127.0.0.4\n'
+  else printf ';; ->>HEADER<<- status: NXDOMAIN\n'
+  fi
+}
+printf 'DBL_SH_V6_FBOK=%s\n' "$(_dnsbl_check_spamhaus "$(_rev_ipv6 '2001:8b0:fc63::1')" 6)"
+dig(){
+  if [[ "$*" == *"NS zen.spamhaus.org"* ]]; then printf 'a.gns.spamhaus.org.\n'
+  elif [[ "$*" == *"-6"*"zen.spamhaus.org"* ]]; then printf ';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.2\n'
+  elif [[ "$*" == *"torexit.dan.me.uk"* ]]; then printf ';; ->>HEADER<<- status: NOERROR\nx. 60 IN A 127.0.0.100\n'
+  elif [[ "$*" == *"all.s5h.net"* ]]; then printf ';; ->>HEADER<<- status: SERVFAIL\n'
+  else printf ';; ->>HEADER<<- status: NXDOMAIN\n'
+  fi
+}
+check_dnsbl_parallel "2001:8b0:fc63::1"
+printf 'DBL_AGG_V6=%s|%s|%s|%s|%s|%s\n' "${smail[t]}" "${smail[c]}" "${smail[m]}" "${smail[b]}" "${smail[bl_hits]}" "${smail[mk_hits]}"
 
 # 28d. _save_assoc / _load_assoc hostile injection safety
 _init_work_root
@@ -1174,6 +1253,10 @@ printf 'ASSOC_SAFE=%s\n' "$([[ "${prov[org]}" == 'LLC "Selectel" $(echo PWNED) `
         "DBL_WL1": "Skip|bl.example",
         "DBL_0SPAM1": "Blacklisted|bl.0spam.org",
         "DBL_0SPAMC": "Marked|bl.0spam.org",
+        "DBL_SPF2": "Blacklisted|dnsbl.spfbl.net",
+        "DBL_SPF4": "Marked|dnsbl.spfbl.net",
+        "DBL_SUOMI2": "Blacklisted|bl.suomispam.net",
+        "DBL_SUOMI3": "Marked|bl.suomispam.net",
         "DBL_BL2": "Blacklisted|bl.spamcop.net",
         "DBL_BL43": "Blacklisted|auth.spamrats.com",
         "DBL_MK10": "Marked|rbl.blockedservers.com",
@@ -1182,7 +1265,13 @@ printf 'ASSOC_SAFE=%s\n' "$([[ "${prov[org]}" == 'LLC "Selectel" $(echo PWNED) `
         "DBL_SH_SBL": "Blacklisted|zen.spamhaus.org(SBL/XBL)",
         "DBL_SH_FAIL": "Skip|zen.spamhaus.org",
         "DBL_SH_FBOK": "Clean|zen.spamhaus.org",
-        "DBL_AGG": "39|36|1|2|zen.spamhaus.org(DROP),bl.0spam.org|dyna.spamrats.com",
+        "DBL_AGG": "50|47|1|2|zen.spamhaus.org(DROP),bl.0spam.org|dyna.spamrats.com",
+        "REV_V6": "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.6.c.f.0.b.8.0.1.0.0.2",
+        "REV_V6_TEST": "2.0.0.0.0.0.f.7.f.f.f.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
+        "REV_V6_MAPPED": "2.0.0.0.0.0.f.7.f.f.f.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0",
+        "REV_V6_BAD": "INVALID",
+        "DBL_SH_V6_FBOK": "Clean|zen.spamhaus.org",
+        "DBL_AGG_V6": "6|4|1|1|zen.spamhaus.org(SBL)|torexit.dan.me.uk",
         "ASSOC_SAFE": "OK",
     }
     for k, exp in expected.items():

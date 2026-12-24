@@ -271,7 +271,6 @@ smail[blacklisted]="$Font_Suffix${Font_Red}Blacklisted $Font_B"
 smail[skipped]="${Font_Gray}Skipped (-S)$Font_Suffix"
 smail[proxy_skip]="${Font_Gray}Skipped (HTTP proxy)$Font_Suffix"
 smail[hits]="Listed: "
-smail[v4only]="${Font_Gray}IPv4 only$Font_Suffix"
 stail[stoday]="IP Checks Today: "
 stail[stotal]="; Total: "
 stail[thanks]=". Thanks for running xy scripts!"
@@ -412,7 +411,6 @@ smail[blacklisted]="$Font_Suffix$Font_Red黑名单 $Font_B"
 smail[skipped]="${Font_Gray}已跳过 (-S)$Font_Suffix"
 smail[proxy_skip]="${Font_Gray}代理模式跳过$Font_Suffix"
 smail[hits]="命中列表："
-smail[v4only]="${Font_Gray}仅支持IPv4$Font_Suffix"
 stail[stoday]="今日IP检测量："
 stail[stotal]="；总检测量："
 stail[thanks]="。感谢使用xy系列脚本！"
@@ -817,6 +815,13 @@ _expand_ipv6(){
 awk 'BEGIN{
 s=tolower(ARGV[1])
 sub(/%.*$/, "", s)
+if(match(s, /:[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/)){
+  v4=substr(s, RSTART+1)
+  m=split(v4, o, ".")
+  if(m==4 && o[1]+0<=255 && o[2]+0<=255 && o[3]+0<=255 && o[4]+0<=255){
+    s=substr(s, 1, RSTART) sprintf("%04x:%04x", o[1]*256+o[2], o[3]*256+o[4])
+  }
+}
 if(index(s, "::") > 0){
   n=split(s, parts, "::")
   if(n > 2){ print s; exit }
@@ -825,15 +830,15 @@ if(index(s, "::") > 0){
   z=8-n1-n2
   if(z < 0){ print s; exit }
   out=""
-  for(i=1;i<=n1;i++){ h=a[i]; out=(out==""?"":out ":") substr("0000" h, length(h)+1) }
+  for(i=1;i<=n1;i++){ h=a[i]; if(length(h)>4 || h !~ /^[0-9a-f]+$/){ print s; exit }; out=(out==""?"":out ":") substr("0000" h, length(h)+1) }
   for(i=1;i<=z;i++){ out=(out==""?"":out ":") "0000" }
-  for(i=1;i<=n2;i++){ h=b[i]; out=(out==""?"":out ":") substr("0000" h, length(h)+1) }
+  for(i=1;i<=n2;i++){ h=b[i]; if(length(h)>4 || h !~ /^[0-9a-f]+$/){ print s; exit }; out=(out==""?"":out ":") substr("0000" h, length(h)+1) }
   print out; exit
 }
 n1=split(s, a, ":")
 if(n1 != 8){ print s; exit }
 out=""
-for(i=1;i<=8;i++){ h=a[i]; out=(out==""?"":out ":") substr("0000" h, length(h)+1) }
+for(i=1;i<=8;i++){ h=a[i]; if(length(h)>4 || h !~ /^[0-9a-f]+$/){ print s; exit }; out=(out==""?"":out ":") substr("0000" h, length(h)+1) }
 print out
 }' "$1"
 }
@@ -939,8 +944,10 @@ def detect_rir($s):
   elif ($s|test("lacnic|registro\\.br|nic\\.mx")) then "LACNIC"
   elif ($s|test("afrinic")) then "AFRINIC"
   else "" end;
+def is_placeholder($s):
+  ($s | test("^((unspecified|not[[:space:]]+disclosed|redacted|private[[:space:]]+(customer|residence|individual|person)|none[[:space:]]+specified|n/a|no[[:space:]]+contact|role[[:space:]]+account|(ip|network)[[:space:]]+admin(istrator)?)([[:space:]_.-]|$)|(na|unknown([[:space:]_-]+(contact|owner|org|organization|entity|user))?|hostmaster([[:space:]_-]+(role|contact|team|desk|admin|mailbox|account))?|noc([[:space:]_-]+(team|contact|role|desk|department|admin|group|ops|operations))?|abuse([[:space:]_-]+(contact|team|desk|department|role|mailbox|handler))?|privacy([[:space:]_-]+(protect|guard|redacted|masked|hidden|service))?)$)";"i"));
 def good_fn($fn; $h):
-  ($fn != "" and ($fn != ($h // "")) and (($fn|ascii_downcase) != "private customer") and ($fn|test("(-MNT$|^MNT-|^MAINT-|^RIPE-NCC|^ARIN-|^APNIC-|^LACNIC-|^AFRINIC-)";"i")|not));
+  (($fn|clean) as $c | $c != "" and ($c != ($h // "")) and (is_placeholder($c)|not) and ($c|test("(-MNT$|^MNT-|^MAINT-|^RIPE-NCC|^ARIN-|^APNIC-|^LACNIC-|^AFRINIC-)";"i")|not));
 ((.port43 // "")|ascii_downcase) as $p43 |
 (([ .links[]?.href // "" ] | join(" ")) | ascii_downcase) as $lhref |
 (detect_rir($p43) | if . != "" then . else detect_rir($lhref) end) as $rir |
@@ -954,7 +961,7 @@ def good_fn($fn; $h):
    .handle as $h |
    ([.vcardArray[1][]? | select(.[0]=="fn") | .[3]][0] // "") as $fn |
    select(good_fn($fn; $h)) | ($fn|clean) ][0] //
- ((.name // "")|clean)) as $org |
+ ((.name // "")|clean | if is_placeholder(.) then "" else . end)) as $org |
 ([ .events[]? | select(.eventAction=="registration") | (.eventDate // "")[0:4] | select(test("^[12][0-9]{3}$") and . != "1970") ][0] //
  [ .events[]? | select(.eventAction=="last changed") | (.eventDate // "")[0:4] | select(test("^[12][0-9]{3}$") and . != "1970") ][0] // "") as $yr |
 ((.type // "")|ascii_upcase) as $rt |
@@ -2834,6 +2841,12 @@ printf 'Blacklisted|%s\n' "$zone"
 else
 printf 'Marked|%s\n' "$zone"
 fi
+elif [ "$zone" = "dnsbl.spfbl.net" ]||[ "$zone" = "bl.suomispam.net" ];then
+if grep -qE '^127\.0\.0\.2$' <<<"$ans";then
+printf 'Blacklisted|%s\n' "$zone"
+else
+printf 'Marked|%s\n' "$zone"
+fi
 elif grep -qE '^127\.0\.0\.([2-7]|38|43)$' <<<"$ans";then
 printf 'Blacklisted|%s\n' "$zone"
 else
@@ -2852,12 +2865,27 @@ out=$(dig +noall +comments +answer +time=2 +tries=2 "${rev}.${zone}" A 2>/dev/nu
 rc=$?
 _dnsbl_classify "$out" "$rc" "$zone" 0
 }
+_rev_ipv6(){
+local exp hex
+exp=$(_expand_ipv6 "$1")
+hex="${exp//:/}"
+[[ "$hex" =~ ^[0-9a-f]{32}$ ]]||return 1
+local i out=""
+for ((i=31; i>=0; i--));do
+out+="${out:+.}${hex:$i:1}"
+done
+printf '%s' "$out"
+}
 _dnsbl_check_spamhaus(){
-local rev="$1" zone="zen.spamhaus.org"
-local ns out rc res
+local rev="$1" ver="${2:-4}" zone="zen.spamhaus.org"
+local ns out rc res fam="-4" test_rev="2.0.0.127"
+if [ "$ver" = "6" ];then
+fam="-6"
+test_rev="2.0.0.0.0.0.f.7.f.f.f.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+fi
 ns=$(dig +short +time=2 +tries=1 NS "$zone" 2>/dev/null|awk '/^[A-Za-z0-9.-]+\.?$/{sub(/\.$/,""); print; exit}')
 [ -z "$ns" ]&&ns="a.gns.spamhaus.org"
-out=$(dig -4 +noall +comments +answer +time=2 +tries=2 "@${ns}" "${rev}.${zone}" A 2>/dev/null)
+out=$(dig $fam +noall +comments +answer +time=2 +tries=2 "@${ns}" "${rev}.${zone}" A 2>/dev/null)
 rc=$?
 res=$(_dnsbl_classify "$out" "$rc" "$zone" 1)
 if [[ "$res" == Skip* ]];then
@@ -2871,7 +2899,7 @@ rc=$?
 res=$(_dnsbl_classify "$out" "$rc" "$zone" 1)
 if [[ "$res" == Clean* ]];then
 local probe
-probe=$(dig +short +time=2 +tries=1 "2.0.0.127.${zone}" A 2>/dev/null)
+probe=$(dig +short +time=2 +tries=1 "${test_rev}.${zone}" A 2>/dev/null)
 grep -qE '^127\.0\.0\.' <<<"$probe"||res="Skip|${zone}"
 fi
 fi
@@ -2885,11 +2913,12 @@ smail[m]=0
 smail[b]=0
 smail[bl_hits]=""
 smail[mk_hits]=""
-if [[ ! "$ip_to_check" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]];then
-return 0
-fi
-local rev="${BASH_REMATCH[4]}.${BASH_REMATCH[3]}.${BASH_REMATCH[2]}.${BASH_REMATCH[1]}"
-local -a rbl_zones=(
+local rev="" ver=4
+local -a rbl_zones=()
+if [[ "$ip_to_check" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]];then
+rev="${BASH_REMATCH[4]}.${BASH_REMATCH[3]}.${BASH_REMATCH[2]}.${BASH_REMATCH[1]}"
+ver=4
+rbl_zones=(
   "b.barracudacentral.org"
   "bl.spamcop.net"
   "dnsbl-1.uceprotect.net"
@@ -2929,16 +2958,47 @@ local -a rbl_zones=(
   "rbl.schulte.org"
   "spam.pedantic.org"
   "spambot.bls.digibase.ca"
+  "bad.virusfree.cz"
+  "bip.virusfree.cz"
+  "bl.nosolicitado.org"
+  "bl.virtuallifebrasil.com.br"
+  "blackholes.alphanet.ch"
+  "dnsbl.spfbl.net"
+  "dnsbl.threatint.zone"
+  "light.dnsbl.brukalai.lt"
+  "netblockbl.spamgrouper.to"
+  "rbl.metunet.com"
+  "rblproxy.clientnshosting.net"
 )
+elif [[ "$ip_to_check" == *:* ]];then
+rev=$(_rev_ipv6 "$ip_to_check") || return 0
+ver=6
+rbl_zones=(
+  "bl.ipv6.spameatingmonkey.net"
+  "dnsbl.dronebl.org"
+  "bl.nordspam.com"
+  "all.s5h.net"
+  "dnsbl.threatint.zone"
+  "torexit.dan.me.uk"
+)
+else
+return 0
+fi
 _init_work_root || return 0
 local tmpd
 tmpd=$(mktemp -d "${_WORK_ROOT}/XXXXXX" 2>/dev/null) || return 0
-_dnsbl_check_spamhaus "$rev" >"$tmpd/00_spamhaus.out" &
+_dnsbl_check_spamhaus "$rev" "$ver" >"$tmpd/00_spamhaus.out" &
 local idx=1 z zf
+local -a pids=()
 for z in "${rbl_zones[@]}";do
 printf -v zf '%02d.out' "$idx"
 _dnsbl_check_one "$rev" "$z" >"$tmpd/$zf" &
+pids+=($!)
 ((idx++))
+if [ "${#pids[@]}" -ge 12 ];then
+wait "${pids[@]}"
+pids=()
+fi
 done
 wait
 local total=0 clean=0 marked=0 blacklisted=0
@@ -3399,7 +3459,6 @@ else
 echo -ne "\r$Font_Cyan${smail[provider]}${smail[blocked]}$Font_Suffix\n"
 fi
 fi
-if [ "$1" -eq 4 ];then
 echo -ne "\r${smail[sdnsbl]}\n"
 if [ -n "${smail[bl_hits]:-}" ]||[ -n "${smail[mk_hits]:-}" ];then
 local lbl_w indent budget cur_w=0 shown=0 extra=0 tok tw col sep
@@ -3442,9 +3501,6 @@ fi
 printf '%b%s%b' "$Font_Gray" "$more" "$Font_Suffix"
 fi
 printf '\n'
-fi
-else
-echo -ne "\r$Font_Cyan${smail[dnsbl]}  ${smail[v4only]}\n"
 fi
 }
 show_tail(){
@@ -3842,10 +3898,8 @@ _start_stage_bar "$Font_Cyan$Font_B${sinfo[stage_mail]}$Font_Suffix" $((40-${sin
   _save_assoc_keys "$stage_d/mail.sh" smail local remote skipped proxy_skip "${services[@]}"
   _save_assoc "$stage_d/mail_st.sh" smailstatus
   _save_assoc "$stage_d/mail_dt.sh" smaildetail ) &
-if [ "$ver" -eq 4 ];then
 ( CONCURRENT_STAGE=1; check_dnsbl "$IP"
   _save_assoc_keys "$stage_d/dnsbl.sh" smail t c m b bl_hits mk_hits sdnsbl ) &
-fi
 wait
 kill_progress_bar
 [ -s "$stage_d/mail.sh" ]&&source "$stage_d/mail.sh"
@@ -3880,7 +3934,7 @@ if [ "$mode_skip_mail" -eq 1 ];then
 smail[skipped]=1
 else
 check_mail "$ver"
-[[ $ver -eq 4 ]]&&check_dnsbl "$IP"
+check_dnsbl "$IP"
 fi
 fi
 [ "${mode_json:-0}" -eq 0 ]&&[ -t 2 ]&&echo -ne "$Font_LineClear" 1>&2
