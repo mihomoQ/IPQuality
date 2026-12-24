@@ -1,10 +1,17 @@
 #!/bin/bash
-script_version="v2026-12-11"
+# ==============================================================================
+# Project:   IPQuality (https://github.com/mihomoQ/IPQuality)
+# Upstream:  https://github.com/xykt/IPQuality (AGPL-3.0 commit 7eb9bd0, 2026-12-09)
+# Copyright: (C) 2023-2026 xykt (https://github.com/xykt)
+# Modified:  2026-12-24 by mihomoQ (ad-free, RDAP, ProxyCheck, media/mail/DNSBL)
+# License:   GNU Affero General Public License v3.0 (AGPL-3.0) - see LICENSE
+# ==============================================================================
+script_version="v2026-12-24"
 check_bash(){
 if ((BASH_VERSINFO[0]<4));then
 echo "ERROR: Bash version is lower than 4.0!"
 echo "Tips: Run the following script to automatically upgrade Bash."
-echo "bash <(curl -sL https://raw.githubusercontent.com/xykt/IPQuality/main/ref/upgrade_bash.sh)"
+echo "bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ref/upgrade_bash.sh)"
 exit 1
 fi
 }
@@ -29,6 +36,7 @@ Back_Blue="\033[44m"
 Back_Purple="\033[45m"
 Back_Cyan="\033[46m"
 Back_White="\033[47m"
+Font_Gray="\033[90m"
 Back_Gray="\033[100m"
 Font_Suffix="\033[0m"
 Font_LineClear="\033[2K"
@@ -46,8 +54,6 @@ declare -A ipregistry
 declare -A ipapi
 declare -A abuseipdb
 declare -A ip2location
-declare -A dbip
-declare -A ipwhois
 declare -A ipdata
 declare -A tiktok
 declare -A disney
@@ -56,6 +62,16 @@ declare -A youtube
 declare -A amazon
 declare -A reddit
 declare -A chatgpt
+declare _WORK_ROOT=""
+declare -a JSON_RESULTS=()
+declare mode_skip_mail=0
+declare CONCURRENT_STAGE=0
+declare iface=""
+declare xproxy=""
+declare -a services=("Gmail" "Outlook" "Yahoo" "Apple" "QQ" "GMX" "163" "Proton" "Fastmail" "Zoho" "Yandex")
+declare -A smaildetail
+declare -A prov
+declare -A proxycheck
 declare -A instagram_audio
 declare -A meta
 declare -A spotify
@@ -100,9 +116,7 @@ declare Media_Cookie
 declare IATA_Database
 shelp_lines=(
 "IP QUALITY CHECK SCRIPT IP质量体检脚本"
-"Interactive Interface:  bash <(curl -sL https://IP.Check.Place) -EM"
-"交互界面：              bash <(curl -sL https://IP.Check.Place) -M"
-"Parameters 参数运行: bash <(curl -sL https://IP.Check.Place) [-4] [-6] [-f] [-h] [-i iface] [-j] [-l language] [-n] [-o outputpath] [-p] [-x proxy] [-y] [-E] [-M]"
+"Parameters 参数运行: bash <(curl -sL https://ba.sh/IPQuality) [-4] [-6] [-f] [-h] [-i iface] [-j] [-l language] [-n] [-o outputpath] [-p] [-S] [-x proxy] [-y] [-E]"
 "            -4                             Test IPv4                                  测试IPv4"
 "            -6                             Test IPv6                                  测试IPv6"
 "            -f                             Show full IP on reports                    报告展示完整IP地址"
@@ -116,6 +130,7 @@ shelp_lines=(
 "               /path/to/file.json          Output JSON result to file                 输出JSON结果至文件"
 "               /path/to/file.anyother      Output plain text report to file           输出纯文本报告至文件"
 "            -p                             Privacy mode - no generate report link     隐私模式：不生成报告链接"
+"            -S                             Skip email & DNSBL check                   跳过邮局与黑名单检测"
 "            -x http://usr:pwd@proxyurl:p   Specify http proxy                         指定http代理"
 "               https://usr:pwd@proxyurl:p  Specify https proxy                        指定https代理"
 "               socks5://usr:pwd@proxyurl:p Specify socks5 proxy                       指定socks5代理"
@@ -140,12 +155,18 @@ sinfo[database]="Checking IP database "
 sinfo[media]="Checking stream media "
 sinfo[ai]="Checking AI provider "
 sinfo[social]="Checking social media "
+sinfo[stage_db]="Checking IP databases "
+sinfo[stage_media]="Checking media, social & AI "
+sinfo[stage_mail]="Checking email & DNSBL "
 sinfo[mail]="Connecting Email server "
 sinfo[dnsbl]="Checking Blacklist database "
 sinfo[ldatabase]=21
 sinfo[lmedia]=22
 sinfo[lai]=21
 sinfo[lsocial]=22
+sinfo[lstage_db]=22
+sinfo[lstage_media]=28
+sinfo[lstage_mail]=23
 sinfo[lmail]=24
 sinfo[ldnsbl]=28
 shead[title]="IP QUALITY CHECK REPORT: "
@@ -158,11 +179,13 @@ shead[time]="Report Time: ${shead[time_raw]}"
 shead[ltitle]=25
 shead[ltitle_lite]=31
 shead[ptime]=$(printf '%7s' '')
-sbasic[title]="1. Basic Information (${Font_I}Maxmind Database$Font_Suffix)"
-sbasic[title_lite]="1. Basic Information (${Font_I}IPinfo Database$Font_Suffix)"
+sbasic[title]="1. Basic Information"
+sbasic[title_lite]="1. Basic Information (Lite)"
 sbasic[asn]="ASN:                    "
 sbasic[noasn]="Not Assigned"
 sbasic[org]="Organization:           "
+sbasic[netblock]="Netblock:               "
+sbasic[lease]="Lease"
 sbasic[location]="Location:               "
 sbasic[map]="Map:                    "
 sbasic[city]="City:                   "
@@ -216,7 +239,7 @@ sfactor[abuser]="Abuser: "
 sfactor[robot]="Robot:  "
 sfactor[yes]="$Font_Red$Font_B Yes$Font_Suffix"
 sfactor[no]="$Font_Green$Font_B No $Font_Suffix"
-sfactor[na]="$Font_Green$Font_B N/A$Font_Suffix"
+sfactor[na]="$Font_Gray$Font_B N/A$Font_Suffix"
 smedia[yes]="  $Back_Green$Font_White Yes $Font_Suffix  "
 smedia[no]=" $Back_Red$Font_White Block $Font_Suffix "
 smedia[bad]="$Back_Red$Font_White Failed $Font_Suffix "
@@ -242,13 +265,17 @@ smail[port]="Local Port 25 Outbound: "
 smail[yes]="${Font_Green}Available$Font_Suffix"
 smail[no]="${Font_Red}Blocked$Font_Suffix"
 smail[occupied]="${Font_Yellow}Occupied$Font_Suffix"
-smail[blocked]="${Font_Red}Remote Port 25 unreachable​$Font_Suffix"
+smail[blocked]="${Font_Red}Remote Port 25 unreachable$Font_Suffix"
 smail[provider]="Conn: "
 smail[dnsbl]="DNSBL database: "
 smail[available]="$Font_Suffix${Font_Cyan}Active $Font_B"
 smail[clean]="$Font_Suffix${Font_Green}Clean $Font_B"
 smail[marked]="$Font_Suffix${Font_Yellow}Marked $Font_B"
 smail[blacklisted]="$Font_Suffix${Font_Red}Blacklisted $Font_B"
+smail[skipped]="${Font_Gray}Skipped (-S)$Font_Suffix"
+smail[proxy_skip]="${Font_Gray}Skipped (HTTP proxy)$Font_Suffix"
+smail[hits]="Listed: "
+smail[v4only]="${Font_Gray}IPv4 only$Font_Suffix"
 stail[stoday]="IP Checks Today: "
 stail[stotal]="; Total: "
 stail[thanks]=". Thanks for running xy scripts!"
@@ -269,12 +296,18 @@ sinfo[database]="正在检测IP数据库 "
 sinfo[media]="正在检测流媒体服务商 "
 sinfo[ai]="正在检测AI服务商 "
 sinfo[social]="正在检测社交平台 "
+sinfo[stage_db]="正在并发检测IP数据库 "
+sinfo[stage_media]="正在并发检测解锁服务 "
+sinfo[stage_mail]="正在并发检测邮局与黑名单 "
 sinfo[mail]="正在连接邮件服务商 "
 sinfo[dnsbl]="正在检测黑名单数据库 "
 sinfo[ldatabase]=17
 sinfo[lmedia]=21
 sinfo[lai]=17
 sinfo[lsocial]=17
+sinfo[lstage_db]=21
+sinfo[lstage_media]=21
+sinfo[lstage_mail]=25
 sinfo[lmail]=19
 sinfo[ldnsbl]=21
 shead[title]="IP质量体检报告："
@@ -287,11 +320,13 @@ shead[time]="报告时间：${shead[time_raw]}"
 shead[ltitle]=16
 shead[ltitle_lite]=22
 shead[ptime]=$(printf '%8s' '')
-sbasic[title]="一、基础信息（${Font_I}Maxmind 数据库$Font_Suffix）"
-sbasic[title_lite]="一、基础信息（${Font_I}IPinfo 数据库$Font_Suffix）"
+sbasic[title]="一、基础信息"
+sbasic[title_lite]="一、基础信息 (Lite)"
 sbasic[asn]="自治系统号：            "
 sbasic[noasn]="未分配"
 sbasic[org]="组织：                  "
+sbasic[netblock]="网段归属：              "
+sbasic[lease]="租赁"
 sbasic[location]="坐标：                  "
 sbasic[map]="地图：                  "
 sbasic[city]="城市：                  "
@@ -345,7 +380,7 @@ sfactor[abuser]="滥用：  "
 sfactor[robot]="机器人："
 sfactor[yes]="$Font_Red$Font_B 是 $Font_Suffix"
 sfactor[no]="$Font_Green$Font_B 否 $Font_Suffix"
-sfactor[na]="$Font_Green$Font_B 无 $Font_Suffix"
+sfactor[na]="$Font_Gray$Font_B 无 $Font_Suffix"
 smedia[yes]=" $Back_Green$Font_White 解锁 $Font_Suffix  "
 smedia[no]=" $Back_Red$Font_White 屏蔽 $Font_Suffix  "
 smedia[bad]=" $Back_Red$Font_White 失败 $Font_Suffix  "
@@ -371,13 +406,17 @@ smail[port]="本地25端口出站："
 smail[yes]="$Font_Green可用$Font_Suffix"
 smail[no]="$Font_Red阻断$Font_Suffix"
 smail[occupied]="$Font_Yellow占用$Font_Suffix"
-smail[blocked]="$Font_Red远端25端口不可达​$Font_Suffix"
+smail[blocked]="$Font_Red远端25端口不可达$Font_Suffix"
 smail[provider]="通信："
 smail[dnsbl]="IP地址黑名单数据库："
 smail[available]="$Font_Suffix$Font_Cyan有效 $Font_B"
 smail[clean]="$Font_Suffix$Font_Green正常 $Font_B"
 smail[marked]="$Font_Suffix$Font_Yellow已标记 $Font_B"
 smail[blacklisted]="$Font_Suffix$Font_Red黑名单 $Font_B"
+smail[skipped]="${Font_Gray}已跳过 (-S)$Font_Suffix"
+smail[proxy_skip]="${Font_Gray}代理模式跳过$Font_Suffix"
+smail[hits]="命中列表："
+smail[v4only]="${Font_Gray}仅支持IPv4$Font_Suffix"
 stail[stoday]="今日IP检测量："
 stail[stotal]="；总检测量："
 stail[thanks]="。感谢使用xy系列脚本！"
@@ -392,21 +431,69 @@ stail[today]=$(echo "$RunTimes"|jq '.daily')
 stail[total]=$(echo "$RunTimes"|jq '.total')
 }
 show_progress_bar(){
+[ "${CONCURRENT_STAGE:-0}" -eq 1 ]&&return 0
+[ "${mode_json:-0}" -eq 1 ]&&return 0
+[ ! -t 2 ]&&return 0
 show_progress_bar_ "$@" 1>&2
 }
 show_progress_bar_(){
 local bar="\u280B\u2819\u2839\u2838\u283C\u2834\u2826\u2827\u2807\u280F"
 local n=${#bar}
+local disp_ip="$IP"
+[ "${fullIP:-0}" -eq 0 ]&&[ -n "${IPhide:-}" ]&&disp_ip="$IPhide"
 while sleep 0.1;do
 if ! kill -0 $main_pid 2>/dev/null;then
 echo -ne ""
 exit
 fi
-echo -ne "\r$Font_Cyan$Font_B[$IP]# $1$Font_Cyan$Font_B$(printf '%*s' "$2" ''|tr ' ' '.') ${bar:ibar++*6%n:6} $(printf '%02d%%' $ibar_step) $Font_Suffix"
+echo -ne "\r$Font_Cyan$Font_B[$disp_ip]# $1$Font_Cyan$Font_B$(printf '%*s' "$2" ''|tr ' ' '.') ${bar:ibar++*6%n:6} $(printf '%02d%%' $ibar_step) $Font_Suffix"
 done
 }
 kill_progress_bar(){
-kill "$bar_pid" 2>/dev/null&&echo -ne "\r"
+[ "${CONCURRENT_STAGE:-0}" -eq 1 ]&&return 0
+if [ -n "${bar_pid:-}" ];then
+kill "$bar_pid" 2>/dev/null
+bar_pid=""
+if [ "${mode_json:-0}" -eq 0 ]&&[ -t 2 ];then
+echo -ne "\r" 1>&2
+fi
+fi
+}
+_start_stage_bar(){
+kill_progress_bar
+[ "${mode_json:-0}" -eq 1 ]||[ ! -t 2 ]&&return 0
+show_progress_bar_ "$1" "$2" 1>&2 &
+bar_pid="$!"&&disown "$bar_pid"
+}
+_save_assoc(){
+local out_f="$1" arr_name="$2"
+local -a ks=()
+eval "ks=(\"\${!${arr_name}[@]}\")"
+: >"$out_f"
+local k v
+for k in "${ks[@]}";do
+eval "v=\"\${${arr_name}[\$k]}\""
+printf '%s[%q]=%q\n' "$arr_name" "$k" "$v" >>"$out_f"
+done
+}
+_save_assoc_keys(){
+local out_f="$1" arr_name="$2"
+shift 2
+: >"$out_f"
+local k v is_set
+for k in "$@";do
+eval "is_set=\"\${${arr_name}[\$k]+1}\""
+if [ -n "$is_set" ];then
+eval "v=\"\${${arr_name}[\$k]}\""
+printf '%s[%q]=%q\n' "$arr_name" "$k" "$v" >>"$out_f"
+fi
+done
+}
+_load_assoc(){
+local out_f="$1" arr_name="$2"
+[ -s "$out_f" ]||return 0
+eval "${arr_name}=()"
+source "$out_f"
 }
 install_dependencies(){
 if ! jq --version >/dev/null 2>&1||! curl --version >/dev/null 2>&1||! bc --version >/dev/null 2>&1||! nc -h >/dev/null 2>&1||! dig -v >/dev/null 2>&1;then
@@ -417,6 +504,7 @@ elif [ -f /etc/os-release ];then
 . /etc/os-release
 if [ $(id -u) -ne 0 ]&&! sudo -v >/dev/null 2>&1;then
 ERRORcode=3
+return 1
 fi
 case $ID in
 ubuntu|debian|linuxmint)install_packages "apt" "apt-get install -y"
@@ -530,7 +618,7 @@ check_connectivity(){
 local url="https://www.google.com/generate_204"
 local timeout=2
 local http_code
-http_code=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout "$timeout" "$url" 2>/dev/null)
+http_code=$(curl $CurlARG -s -o /dev/null -w "%{http_code}" --connect-timeout "$timeout" "$url" 2>/dev/null)
 if [[ $http_code == "204" ]];then
 rawgithub="https://github.com/xykt/IPQuality/raw/"
 return 0
@@ -691,22 +779,355 @@ local lon_dms=$(convert_single $lon $lon_dir)
 echo "$lon_dms, $lat_dms"
 }
 generate_googlemap_url(){
-local lat=$1
-local lon=$2
-local radius=$3
-if [[ -z $lat || $lat == "null" || -z $lon || $lon == "null" || -z $radius || $radius == "null" ]];then
+local lat="$1"
+local lon="$2"
+if [[ ! "$lat" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]||[[ ! "$lon" =~ ^-?[0-9]+(\.[0-9]+)?$ ]];then
 echo ""
 return
 fi
-local zoom_level=15
-if [[ $radius -gt 1000 ]];then
-zoom_level=12
-elif [[ $radius -gt 500 ]];then
-zoom_level=13
-elif [[ $radius -gt 250 ]];then
-zoom_level=14
+echo "https://maps.google.com/?q=$lat,$lon"
+}
+_strip_ctrl(){
+printf '%s' "$1"|LC_ALL=C tr '\r\n\t' '   '|LC_ALL=C tr -d '\000-\037\177'
+}
+_jstr(){
+local s
+s=$(_strip_ctrl "$1")
+s="${s//\\/\\\\}"
+s="${s//\"/\\\"}"
+printf '%s' "$s"
+}
+_cleanup_all(){
+kill_progress_bar 2>/dev/null
+[ -n "${_WORK_ROOT:-}" ]&&[ -d "$_WORK_ROOT" ]&&rm -rf "$_WORK_ROOT" 2>/dev/null
+}
+_init_work_root(){
+if [ -z "${_WORK_ROOT:-}" ]||[ ! -d "$_WORK_ROOT" ];then
+_WORK_ROOT=$(mktemp -d 2>/dev/null) || return 1
+trap '_cleanup_all' EXIT
+trap '_cleanup_all; exit 130' INT
+trap '_cleanup_all; exit 143' TERM
 fi
-echo "https://check.place/$lat,$lon,$zoom_level,$YY"
+}
+_utf8_width(){
+LC_ALL=C awk 'BEGIN{
+s=ARGV[1]; n=length(s); w=0; i=1
+while(i<=n){
+  c=substr(s,i,1)
+  if(c < "\x80"){ w+=1; i+=1 }
+  else if(c < "\xe0"){ w+=1; i+=2 }
+  else if(c < "\xf0"){ w+=2; i+=3 }
+  else { w+=2; i+=4 }
+}
+printf "%d", w
+}' "$1"
+}
+_utf8_trunc(){
+LC_ALL=C awk 'BEGIN{
+s=ARGV[1]; lim=ARGV[2]+0; n=length(s); w=0; i=1; out=""
+while(i<=n){
+  c=substr(s,i,1)
+  if(c < "\x80"){ cw=1; cl=1 }
+  else if(c < "\xe0"){ cw=1; cl=2 }
+  else if(c < "\xf0"){ cw=2; cl=3 }
+  else { cw=2; cl=4 }
+  if(w+cw > lim) break
+  out = out substr(s,i,cl); w+=cw; i+=cl
+}
+printf "%s", out
+}' "$1" "$2"
+}
+_expand_ipv6(){
+awk 'BEGIN{
+s=tolower(ARGV[1])
+sub(/%.*$/, "", s)
+if(index(s, "::") > 0){
+  n=split(s, parts, "::")
+  if(n > 2){ print s; exit }
+  n1=(parts[1]=="" ? 0 : split(parts[1], a, ":"))
+  n2=(parts[2]=="" ? 0 : split(parts[2], b, ":"))
+  z=8-n1-n2
+  if(z < 0){ print s; exit }
+  out=""
+  for(i=1;i<=n1;i++){ h=a[i]; out=(out==""?"":out ":") substr("0000" h, length(h)+1) }
+  for(i=1;i<=z;i++){ out=(out==""?"":out ":") "0000" }
+  for(i=1;i<=n2;i++){ h=b[i]; out=(out==""?"":out ":") substr("0000" h, length(h)+1) }
+  print out; exit
+}
+n1=split(s, a, ":")
+if(n1 != 8){ print s; exit }
+out=""
+for(i=1;i<=8;i++){ h=a[i]; out=(out==""?"":out ":") substr("0000" h, length(h)+1) }
+print out
+}' "$1"
+}
+_mask_prefix(){
+local pfx="$1"
+if [ "${fullIP:-0}" -eq 1 ]||[ -z "$pfx" ];then
+printf '%s' "$pfx"
+return
+fi
+if [[ "$pfx" =~ ^([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+(/[0-9]+)$ ]];then
+printf '%s.*.*%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+elif [[ "$pfx" =~ ^([0-9a-fA-F:]+)/([0-9]+)$ ]];then
+local addr="${BASH_REMATCH[1]}" plen="${BASH_REMATCH[2]}"
+local exp g1 g2
+exp=$(_expand_ipv6 "$addr")
+IFS=':' read -r g1 g2 _ <<<"$exp"
+g1=$(printf '%s' "$g1"|sed 's/^0\{1,3\}//')
+g2=$(printf '%s' "$g2"|sed 's/^0\{1,3\}//')
+if [ "$plen" -le 32 ] 2>/dev/null;then
+if [ "$g2" = "0" ];then
+printf '%s::/%s' "$g1" "$plen"
+else
+printf '%s:%s::/%s' "$g1" "$g2" "$plen"
+fi
+else
+printf '%s:%s:*::/%s' "$g1" "$g2" "$plen"
+fi
+else
+printf '%s' "$pfx"
+fi
+}
+_mask_text_ip(){
+local txt="$1" ip="$2"
+if [ "${fullIP:-0}" -eq 1 ]||[ -z "$txt" ];then
+printf '%s' "$txt"
+return
+fi
+if [[ "$ip" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+)$ ]];then
+local o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}" o3="${BASH_REMATCH[3]}"
+txt=$(printf '%s' "$txt"|sed -E "s/(^|[^0-9])${o1}-${o2}-${o3}-[0-9]+/\1${o1}-${o2}-*-*/g; s/(^|[^0-9])${o1}\.${o2}\.${o3}\.[0-9]+/\1${o1}.${o2}.*.*/g")
+fi
+printf '%s' "$txt"
+}
+db_provenance(){
+local temp_info="$Font_Cyan$Font_B${sinfo[database]}${Font_I}RDAP $Font_Suffix"
+((ibar_step+=2))
+show_progress_bar "$temp_info" $((40-5-${sinfo[ldatabase]:-17}))&
+bar_pid="$!"&&disown "$bar_pid"
+trap "kill_progress_bar" RETURN
+prov=()
+_init_work_root || return 0
+local tmpd
+tmpd=$(mktemp -d "${_WORK_ROOT}/XXXXXX" 2>/dev/null) || return 0
+local rdap_f="$tmpd/rdap.json" net_f="$tmpd/net.json"
+local fam=""
+case "$1" in
+4)fam="-4" ;;
+6)fam="-6" ;;
+esac
+(
+local r ep
+for ep in \
+  "https://rdap.org/ip/${IP}" \
+  "https://rdap.arin.net/registry/ip/${IP}" \
+  "https://rdap.db.ripe.net/ip/${IP}" \
+  "https://rdap.apnic.net/ip/${IP}" \
+  "https://rdap.lacnic.net/rdap/ip/${IP}" \
+  "https://rdap.afrinic.net/rdap/ip/${IP}";do
+r=$(curl $CurlARG $fam -sSL --connect-timeout 2 --max-time 4 -A "IPQuality-RDAP/1.0" "$ep" 2>/dev/null)
+if [ -n "$r" ]&&[[ "$r" == *'"objectClassName"'* ]];then
+printf '%s' "$r" >"$rdap_f"
+break
+fi
+done
+) &
+(
+curl $CurlARG $fam -sSL --connect-timeout 2 --max-time 5 -A "IPQuality-RDAP/1.0" "https://stat.ripe.net/data/network-info/data.json?resource=${IP}&sourceapp=ipquality-fork" >"$net_f" 2>/dev/null
+) &
+wait
+if command -v jq >/dev/null 2>&1;then
+if [ -s "$net_f" ];then
+prov[bgp_prefix]=$(jq -r '.data.prefix // ""' "$net_f" 2>/dev/null)
+fi
+if [ -s "$rdap_f" ];then
+IFS='|' read -r prov[rir] prov[prefix] prov[org] prov[reg_year] prov[lease] prov[alloc_type] < <(jq -r --arg ip "$IP" '
+def clean: tostring | gsub("[\u0000-\u001f\u007f|]"; " ") | gsub("^[[:space:]]+|[[:space:]]+$"; "");
+def ip4n($s): if ($s|type)=="string" then ($s|split(".")|map(tonumber? // -1)) as $o | if ($o|length)==4 and ($o|all(.>=0 and .<=255)) then ((($o[0]*256+$o[1])*256+$o[2])*256+$o[3]) else -1 end else -1 end;
+def pick_cidr($cs; $t):
+  (ip4n($t)) as $tv |
+  if $tv >= 0 then
+    ([ $cs[]? | select((.v4prefix|type)=="string" and ((.length|tonumber? // -1) >= 0) and ((.length|tonumber? // 99) <= 32)) |
+       (.length|tonumber) as $len | (ip4n(.v4prefix)) as $sv | (pow(2; 32 - $len)) as $sz |
+       select($sv >= 0 and $tv >= $sv and $tv < ($sv + $sz)) |
+       "\(.v4prefix)/\($len)" ][0] // ([ $cs[]? | select((.v4prefix|type)=="string" and ((.length|tonumber? // -1) >= 0) and ((.length|tonumber? // 99) <= 32)) | "\(.v4prefix)/\(.length|tonumber)" ][0] // ""))
+  else
+    ([ $cs[]? | select((.v6prefix|type)=="string" and ((.length|tonumber? // -1) >= 0) and ((.length|tonumber? // 999) <= 128)) | "\(.v6prefix)/\(.length|tonumber)" ][0] // "")
+  end;
+def all_ents: [ .. | objects | select(has("roles") and (.roles|type=="array")) ];
+def detect_rir($s):
+  if ($s|test("arin")) then "ARIN"
+  elif ($s|test("ripe")) then "RIPE"
+  elif ($s|test("apnic|nic\\.ad\\.jp|jpnic|cnnic|krnic|kisa|twnic|irinn|idnic|vnnic")) then "APNIC"
+  elif ($s|test("lacnic|registro\\.br|nic\\.mx")) then "LACNIC"
+  elif ($s|test("afrinic")) then "AFRINIC"
+  else "" end;
+def good_fn($fn; $h):
+  ($fn != "" and ($fn != ($h // "")) and (($fn|ascii_downcase) != "private customer") and ($fn|test("(-MNT$|^MNT-|^MAINT-|^RIPE-NCC|^ARIN-|^APNIC-|^LACNIC-|^AFRINIC-)";"i")|not));
+((.port43 // "")|ascii_downcase) as $p43 |
+(([ .links[]?.href // "" ] | join(" ")) | ascii_downcase) as $lhref |
+(detect_rir($p43) | if . != "" then . else detect_rir($lhref) end) as $rir |
+(pick_cidr(.cidr0_cidrs // []; $ip)) as $pfx |
+(all_ents) as $ents |
+([ $ents[] | select((.roles|index("registrant")) or ((.handle // "")|test("^ORG-";"i"))) |
+   .handle as $h |
+   ([.vcardArray[1][]? | select(.[0]=="fn") | .[3]][0] // "") as $fn |
+   select(good_fn($fn; $h)) | ($fn|clean) ][0] //
+ [ $ents[] | select((.roles|index("administrative")) or (.roles|index("technical"))) |
+   .handle as $h |
+   ([.vcardArray[1][]? | select(.[0]=="fn") | .[3]][0] // "") as $fn |
+   select(good_fn($fn; $h)) | ($fn|clean) ][0] //
+ ((.name // "")|clean)) as $org |
+([ .events[]? | select(.eventAction=="registration") | (.eventDate // "")[0:4] | select(test("^[12][0-9]{3}$") and . != "1970") ][0] //
+ [ .events[]? | select(.eventAction=="last changed") | (.eventDate // "")[0:4] | select(test("^[12][0-9]{3}$") and . != "1970") ][0] // "") as $yr |
+((.type // "")|ascii_upcase) as $rt |
+(if $rir == "ARIN" then
+   (if ($rt == "DIRECT ALLOCATION" or $rt == "DIRECT ASSIGNMENT") then "allocated"
+    elif ($rt == "ALLOCATION" or $rt == "REALLOCATED" or $rt == "REASSIGNED") then "suballoc"
+    else "" end)
+ elif ($rt|test("SUB-ALLOCATED|NON-PORTABLE|REALLOCATED|REASSIGNED|LIR-PARTITIONED")) then "suballoc"
+ elif ($rt == "ASSIGNED PA" or ($rir == "LACNIC" and $rt == "ASSIGNED")) then "suballoc"
+ elif ($rt|test("ALLOCAT(ED|ION)|ASSIGNED PI|PORTABLE|LEGACY")) then "allocated"
+ else "" end) as $alloc |
+(([ $ents[] | (.handle // ""), ([.vcardArray[1][]? | select(.[0]=="fn") | .[3]][0] // "") ] + [ (.name // "") ] + [ .remarks[]?.description[]? ] + [ .links[]?.href // "" ]) | map(tostring) | join(" ") | ascii_downcase) as $blob |
+(if ($blob|test("netutils-mnt|ipxo|maint-as834")) then "IPXO"
+ elif ($blob|test("larus-mnt|mnt-larus|maint-larus|larus limited|larus\\.net")) then "LARUS"
+ elif ($blob|test("interlir")) then "InterLIR"
+ elif ($blob|test("heficed|kronos-mnt")) then "Heficed"
+ elif ($blob|test("ipv4\\.?global|hilco-mnt")) then "IPv4.Global"
+ elif ($blob|test("brandergroup|brander-mnt|brander group")) then "BranderGroup"
+ elif ($blob|test("alphainfo")) then "AlphaInfo"
+ else "" end) as $lease |
+[$rir, $pfx, $org, $yr, $lease, $alloc] | join("|")
+' "$rdap_f" 2>/dev/null)
+fi
+if [ -z "${prov[prefix]}" ]&&[ -n "${prov[bgp_prefix]}" ];then
+prov[prefix]="${prov[bgp_prefix]}"
+fi
+fi
+rm -rf "$tmpd"
+}
+_norm_org(){
+printf '%s' "$1"|tr '[:upper:]' '[:lower:]'|sed -E 's/[^a-z0-9]+/ /g; s/\b(llc|inc|corp|corporation|ltd|limited|co|company|enterprises|services|communications|networks|network|telecom|telecommunications|group|holdings|international|as|gmbh|sa|nv|bv|ab|ag|plc|pty)\b//g; s/[[:space:]]+//g'
+}
+_show_provenance(){
+local pfx_disp
+pfx_disp=$(_mask_prefix "$(_strip_ctrl "${prov[prefix]}")")
+if [ -n "$pfx_disp" ]||[ -n "${prov[org]}" ];then
+local tag="" rir_c yr_c lease_c
+rir_c=$(_strip_ctrl "${prov[rir]}")
+yr_c=$(_strip_ctrl "${prov[reg_year]}")
+lease_c=$(_strip_ctrl "${prov[lease]}")
+if [ -n "$rir_c" ]&&[ -n "$yr_c" ];then
+tag="${rir_c} ${yr_c}"
+elif [ -n "$rir_c" ];then
+tag="${rir_c}"
+elif [ -n "$yr_c" ];then
+tag="${yr_c}"
+fi
+if [ -n "$lease_c" ];then
+local badge_txt=" ${sbasic[lease]}:${lease_c} "
+local badge_w pfx_w tag_w
+badge_w=$(_utf8_width "$badge_txt")
+pfx_w=$(_utf8_width "$pfx_disp")
+tag_w=$(_utf8_width "$tag")
+local total_w=$((badge_w + (pfx_w > 0 ? pfx_w + 1 : 0) + (tag_w > 0 ? tag_w + 1 : 0)))
+if [ "$total_w" -gt 48 ]&&[ -n "$rir_c" ]&&[ -n "$yr_c" ];then
+tag="$rir_c"
+tag_w=$(_utf8_width "$tag")
+total_w=$((badge_w + (pfx_w > 0 ? pfx_w + 1 : 0) + (tag_w > 0 ? tag_w + 1 : 0)))
+fi
+if [ "$total_w" -gt 48 ]&&[ -n "$tag" ];then
+tag=""
+tag_w=0
+total_w=$((badge_w + (pfx_w > 0 ? pfx_w + 1 : 0)))
+fi
+if [ "$total_w" -gt 48 ]&&[ -n "$pfx_disp" ];then
+local pmax=$((48 - badge_w - 1))
+if [ "$pmax" -ge 8 ];then
+pfx_disp="$(_utf8_trunc "$pfx_disp" $((pmax - 2))).."
+else
+pfx_disp=""
+fi
+fi
+printf '\r%b%s' "$Font_Cyan" "${sbasic[netblock]}"
+[ -n "$pfx_disp" ]&&printf '%b%s ' "$Font_Green" "$pfx_disp"
+printf '%b%b%b%s%b' "$Back_Yellow" "$Font_White" "$Font_B" "$badge_txt" "$Font_Suffix"
+[ -n "$tag" ]&&printf '%b %s' "$Font_Green" "$tag"
+printf '%b\n' "$Font_Suffix"
+else
+local org_disp
+org_disp=$(_mask_text_ip "$(_strip_ctrl "${prov[org]}")" "$IP")
+local org_col="$Font_Green"
+local base_org="${maxmind[org]}"
+[ -z "$base_org" ]||[ "$base_org" = "null" ]&&base_org="${ipinfo[org]}"
+if [ -n "$org_disp" ]&&[ -n "$base_org" ]&&[ "$base_org" != "null" ];then
+local n_prov n_base
+n_prov=$(_norm_org "$org_disp")
+n_base=$(_norm_org "$base_org")
+if [ -n "$n_prov" ]&&[ -n "$n_base" ]&&[[ "$n_prov" != *"$n_base"* ]]&&[[ "$n_base" != *"$n_prov"* ]];then
+org_col="$Font_Yellow"
+fi
+fi
+local pfx_w tag_w used=0
+pfx_w=$(_utf8_width "$pfx_disp")
+tag_w=$(_utf8_width "$tag")
+[ "$pfx_w" -gt 0 ]&&used=$((used + pfx_w))
+[ "$tag_w" -gt 0 ]&&used=$((used + 2 + tag_w))
+local budget=$((48 - used))
+printf '\r%b%s' "$Font_Cyan" "${sbasic[netblock]}"
+local has_val=0
+if [ -n "$pfx_disp" ];then
+printf '%b%s' "$Font_Green" "$pfx_disp"
+has_val=1
+fi
+if [ -n "$org_disp" ]&&[ "$budget" -ge 8 ];then
+if [ "$has_val" -eq 1 ];then
+printf '%b  ' "$Font_Green"
+budget=$((budget - 2))
+fi
+local org_w
+org_w=$(_utf8_width "$org_disp")
+if [ "$org_w" -gt "$budget" ];then
+org_disp="$(_utf8_trunc "$org_disp" $((budget - 2))).."
+fi
+printf '%b%s' "$org_col" "$org_disp"
+has_val=1
+fi
+if [ -n "$tag" ];then
+[ "$has_val" -eq 1 ]&&printf '%b  ' "$Font_Green"
+printf '%b%s' "$Font_Green" "$tag"
+fi
+printf '%b\n' "$Font_Suffix"
+fi
+fi
+}
+_emit_json_outputs(){
+local count=${#JSON_RESULTS[@]}
+[ "$count" -eq 0 ]&&return 0
+local payload=""
+if [ "$count" -eq 1 ];then
+payload="${JSON_RESULTS[0]}"
+elif command -v jq >/dev/null 2>&1;then
+payload=$(printf '%s\n' "${JSON_RESULTS[@]}"|jq -s '.' 2>/dev/null)
+fi
+if [ -z "$payload" ];then
+payload="[${JSON_RESULTS[0]}"
+local idx
+for ((idx=1; idx<count; idx++));do
+payload+=",${JSON_RESULTS[$idx]}"
+done
+payload+="]"
+fi
+if [ "$mode_json" -eq 1 ];then
+printf '%s\n' "$payload"
+fi
+if [ "$mode_output" -eq 1 ];then
+case "$outputfile" in
+*.[jJ][sS][oO][nN])printf '%s\n' "$payload" >"$outputfile" 2>/dev/null ;;
+esac
+fi
 }
 db_maxmind(){
 local temp_info="$Font_Cyan$Font_B${sinfo[database]}${Font_I}Maxmind $Font_Suffix"
@@ -776,11 +1197,11 @@ show_progress_bar "$temp_info" $((40-7-${sinfo[ldatabase]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 ipinfo=()
-if [[ $IP == *:* ]];then
-local RESPONSE=$(curl -Ls -m 10 "https://ipinfo.io/widget/demo/$IP")
-else
-local RESPONSE=$(curl $CurlARG -Ls -m 10 "https://ipinfo.io/widget/demo/$IP")
+local tmpcurlarg="$CurlARG"
+if [[ $IP == *:* && "$iface" == *:* ]];then
+tmpcurlarg="$usePROXY"
 fi
+local RESPONSE=$(curl $tmpcurlarg -Ls -m 10 "https://ipinfo.io/widget/demo/$IP")
 echo "$RESPONSE"|jq . >/dev/null 2>&1||RESPONSE=""
 ipinfo[usetype]=$(echo "$RESPONSE"|jq -r '.data.asn.type')
 ipinfo[comtype]=$(echo "$RESPONSE"|jq -r '.data.company.type')
@@ -813,7 +1234,8 @@ ipinfo[proxy]=$(echo "$RESPONSE"|jq -r '.data.privacy.proxy')
 ipinfo[tor]=$(echo "$RESPONSE"|jq -r '.data.privacy.tor')
 ipinfo[vpn]=$(echo "$RESPONSE"|jq -r '.data.privacy.vpn')
 ipinfo[server]=$(echo "$RESPONSE"|jq -r '.data.privacy.hosting')
-local ISO3166=$(curl -sL -m 10 "${rawgithub}main/ref/iso3166.json")
+local ISO3166=""
+[[ $mode_lite -eq 1 ]]&&ISO3166=$(curl $tmpcurlarg -sL -m 10 "${rawgithub}main/ref/iso3166.json")
 ipinfo[asn]=$(echo "$RESPONSE"|jq -r '.data.asn.asn'|sed 's/^AS//')
 ipinfo[org]=$(echo "$RESPONSE"|jq -r '.data.asn.name')
 ipinfo[city]=$(echo "$RESPONSE"|jq -r '.data.city')
@@ -823,10 +1245,12 @@ local tmp_str=$(echo "$RESPONSE"|jq -r '.data.loc')
 ipinfo[lat]=$(echo "$tmp_str"|cut -d',' -f1)
 ipinfo[lon]=$(echo "$tmp_str"|cut -d',' -f2)
 ipinfo[countrycode]=$(echo "$RESPONSE"|jq -r '.data.country')
-ipinfo[country]=$(echo "$ISO3166"|jq --arg code "${ipinfo[countrycode]}" -r '.[] | select(.["alpha-2"] == $code) | .name')
-ipinfo[continent]=$(echo "$ISO3166"|jq --arg code "${ipinfo[countrycode]}" -r '.[] | select(.["alpha-2"] == $code) | .region')
 ipinfo[regcountrycode]=$(echo "$RESPONSE"|jq -r '.data.abuse.country')
-ipinfo[regcountry]=$(echo "$ISO3166"|jq --arg code "${ipinfo[regcountrycode]}" -r '.[] | select(.["alpha-2"] == $code) | .name')
+if [[ -n $ISO3166 ]]&&printf '%s' "$ISO3166"|jq . >/dev/null 2>&1;then
+ipinfo[country]=$(printf '%s' "$ISO3166"|jq --arg code "${ipinfo[countrycode]}" -r '.[] | select(.["alpha-2"] == $code) | .name')
+ipinfo[continent]=$(printf '%s' "$ISO3166"|jq --arg code "${ipinfo[countrycode]}" -r '.[] | select(.["alpha-2"] == $code) | .region')
+ipinfo[regcountry]=$(printf '%s' "$ISO3166"|jq --arg code "${ipinfo[regcountrycode]}" -r '.[] | select(.["alpha-2"] == $code) | .name')
+fi
 if [[ ${ipinfo[lat]} != "null" && ${ipinfo[lon]} != "null" ]];then
 ipinfo[dms]=$(generate_dms "${ipinfo[lat]}" "${ipinfo[lon]}")
 ipinfo[map]=$(generate_googlemap_url "${ipinfo[lat]}" "${ipinfo[lon]}" "1001")
@@ -920,6 +1344,19 @@ case ${ipregistry[comtype]} in
 esac
 shopt -u nocasematch
 ipregistry[countrycode]=$(echo "$RESPONSE"|jq -r '.location.country.code')
+local ipreg_cc ipreg_rc ipreg_rn
+ipreg_cc="${ipregistry[countrycode]^^}"
+ipreg_rc=$(echo "$RESPONSE"|jq -r '.location.region.code // empty')
+ipreg_rn=$(echo "$RESPONSE"|jq -r '.location.region.name // empty')
+ipreg_rc="${ipreg_rc^^}"
+ipreg_rn="${ipreg_rn,,}"
+if [[ "$ipreg_cc" == "CN" ]];then
+if [[ "$ipreg_rc" == "CN-HK" || "$ipreg_rc" == "CN-91" || "$ipreg_rc" == "HK" || "$ipreg_rc" == "91" || "$ipreg_rn" == *"hong kong"* || "$ipreg_rn" == *"香港"* ]];then
+ipregistry[countrycode]="HK"
+elif [[ "$ipreg_rc" == "CN-MO" || "$ipreg_rc" == "CN-92" || "$ipreg_rc" == "MO" || "$ipreg_rc" == "92" || "$ipreg_rn" == *"macao"* || "$ipreg_rn" == *"macau"* || "$ipreg_rn" == *"澳门"* || "$ipreg_rn" == *"澳門"* ]];then
+ipregistry[countrycode]="MO"
+fi
+fi
 ipregistry[proxy]=$(echo "$RESPONSE"|jq -r '.security.is_proxy')
 ipregistry[tor1]=$(echo "$RESPONSE"|jq -r '.security.is_tor')
 ipregistry[tor2]=$(echo "$RESPONSE"|jq -r '.security.is_tor_exit')
@@ -1139,53 +1576,61 @@ elif [[ ${ip2location[score]} -ge 66 ]];then
 ip2location[risk]="${sscore[high]}"
 fi
 }
-db_dbip(){
-local temp_info="$Font_Cyan$Font_B${sinfo[database]}${Font_I}DB-IP $Font_Suffix"
+db_proxycheck(){
+local temp_info="$Font_Cyan$Font_B${sinfo[database]}${Font_I}ProxyCheck $Font_Suffix"
 ((ibar_step+=3))
-show_progress_bar "$temp_info" $((40-6-${sinfo[ldatabase]}))&
+show_progress_bar "$temp_info" $((40-11-${sinfo[ldatabase]:-17}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
-dbip=()
-local tmpcurlarg="$CurlARG"
-if [[ $IP == *:* ]];then
-tmpcurlarg=""
-fi
-local RESPONSE=$(curl $tmpcurlarg -sL -m 10 -H 'accept: */*' -H 'accept-language: en-US,en;q=0.9' -H 'content-type: text/html;charset=UTF-8' -H 'dnt: 1' -H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36' "https://db-ip.com/api/core/")
-local tmpurl=$(echo "$RESPONSE"|sed -n 's/.*data-api-key="\([^"]*\)".*/\1/p'|head -n 1)
-RESPONSE=$(curl $tmpcurlarg -sL -m 10 -H 'accept: */*' -H 'accept-language: en-US,en;q=0.9' -H 'content-type: text/plain;charset=UTF-8' -H 'dnt: 1' -H 'origin: https://db-ip.com' -H 'priority: u=1, i' -H 'referer: https://db-ip.com/' -H 'sec-ch-ua: "Not=A?Brand";v="99", "Google Chrome";v="151", "Chromium";v="151"' -H 'sec-ch-ua-mobile: ?0' -H 'sec-ch-ua-platform: "Windows"' -H 'sec-fetch-dest: empty' -H 'sec-fetch-mode: cors' -H 'sec-fetch-site: same-site' -H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36' --data-raw '[["11.49","EUR"],["139.90","EUR"],["699.90","EUR"]]' "https://api.db-ip.com/v2/$tmpurl/self?convertCurrencies")
-echo "$RESPONSE"|jq . >/dev/null 2>&1||RESPONSE=""
-dbip[robot]=$(echo "$RESPONSE"|jq -r '.isCrawler')
-dbip[proxy]=$(echo "$RESPONSE"|jq -r '.isProxy')
-dbip[risktext]=$(echo "$RESPONSE"|jq -r '.threatLevel')
-dbip[countrycode]=$(echo "$RESPONSE"|jq -r '.countryCode')
-shopt -s nocasematch
-case ${dbip[risktext]} in
-"low")dbip[risk]="${sscore[low]}"
-dbip[score]=0
-;;
-"medium")dbip[risk]="${sscore[medium]}"
-dbip[score]=50
-;;
-"high")dbip[risk]="${sscore[high]}"
-dbip[score]=100
+proxycheck=()
+local fam=""
+if [ -z "${usePROXY:-}" ];then
+case "$1" in
+4)fam="-4" ;;
+6)fam="-6" ;;
 esac
-shopt -u nocasematch
-}
-db_ipwhois(){
-local temp_info="$Font_Cyan$Font_B${sinfo[database]}${Font_I}IPWHOIS $Font_Suffix"
-((ibar_step+=3))
-show_progress_bar "$temp_info" $((40-8-${sinfo[ldatabase]}))&
-bar_pid="$!"&&disown "$bar_pid"
-trap "kill_progress_bar" RETURN
-ipwhois=()
-local RESPONSEBASE=$(curl $CurlARG -sL -$1 -m 10 "https://ipwhois.io/documentation?do=live_demo&ip=$IP&lang=en" -H "User-Agent: $UA_Browser" -H "Accept: */*" -H "Accept-Language: en-US,en;q=0.9" -H "Referer: https://ipwhois.io/" -H 'sec-ch-ua-mobile: ?0' -H 'sec-ch-ua-platform: "Windows"' -H 'sec-fetch-dest: empty' -H 'sec-fetch-mode: cors' -H 'sec-fetch-site: same-origin')
-local RESPONSE=$(echo "$RESPONSEBASE"|jq -r '.html'|base64 -d|sed -E 's/<\/?span[^>]*>//g; s/<[^>]+>[^<]*<\/[^>]+>//g'|sed -E 's/^([[:space:]]*)([a-z_]+)[[:space:]]*\{/\1"\2": {/g')
-echo "$RESPONSE"|jq . >/dev/null 2>&1||RESPONSE=""
-ipwhois[countrycode]=$(echo "$RESPONSE"|jq -r '.country_code')
-ipwhois[proxy]=$(echo "$RESPONSE"|jq -r '.security.proxy')
-ipwhois[tor]=$(echo "$RESPONSE"|jq -r '.security.tor')
-ipwhois[vpn]=$(echo "$RESPONSE"|jq -r '.security.vpn')
-ipwhois[server]=$(echo "$RESPONSE"|jq -r '.security.hosting')
+fi
+local url="https://proxycheck.io/v2/${IP}?vpn=3&asn=1&risk=1"
+[[ "${PROXYCHECK_API_KEY:-}" =~ ^[A-Za-z0-9_-]+$ ]]&&url="${url}&key=${PROXYCHECK_API_KEY}"
+local RESPONSE
+RESPONSE=$(printf 'url = "%s"\n' "$url"|curl $CurlARG $fam -sL -m 10 -H "User-Agent: $UA_Browser" -K - 2>/dev/null)
+if [ -z "$RESPONSE" ]||! command -v jq >/dev/null 2>&1;then
+return 0
+fi
+IFS='|' read -r proxycheck[countrycode] proxycheck[score] proxycheck[proxy] proxycheck[tor] proxycheck[vpn] proxycheck[server] proxycheck[abuser] proxycheck[robot] < <(printf '%s' "$RESPONSE"|jq -r --arg ip "$IP" '
+if (.status // "") != "ok" and (.status // "") != "warning" then ""
+else
+  (.[$ip] // ([to_entries[] | select(.key != "status" and .key != "message" and .key != "node" and .key != "query time" and (.value|type=="object")) | .value][0])) as $d |
+  if ($d|type) != "object" then ""
+  else
+    (($d.isocode // "") | if (type=="string" and test("^[A-Za-z]{2}$")) then ascii_upcase else "" end) as $cc |
+    (($d.risk // null) | if (type=="number" and . >= 0 and . <= 100) then (floor|tostring) elif (type=="string" and test("^[0-9]+$") and (tonumber <= 100)) then . else "" end) as $risk |
+    (($d.type // "") | if type=="string" then ascii_downcase else "" end) as $tp |
+    (($d.proxy // "") | if type=="string" then ascii_downcase else "" end) as $px |
+    (($d.vpn // "") | if type=="string" then ascii_downcase else "" end) as $vp |
+    (if $px == "yes" then "true" elif $px == "no" then "false" else "" end) as $f_px |
+    (if $tp == "tor" then "true" elif ($px == "yes" or $px == "no" or $tp != "") then "false" else "" end) as $f_tor |
+    (if ($vp == "yes" or $tp == "vpn") then "true" elif ($vp == "no" or $px == "yes" or $px == "no") then "false" else "" end) as $f_vpn |
+    (if ($tp | test("hosting|datacenter|cloud")) then "true"
+     elif ($tp | test("^(residential|wireless|business|education|government|isp)$")) then "false"
+     else "" end) as $f_srv |
+    (if ($tp | test("compromised")) then "true" else "" end) as $f_ab |
+    (if ($tp | test("scraper|bot|crawler")) then "true" else "" end) as $f_rb |
+    "\($cc)|\($risk)|\($f_px)|\($f_tor)|\($f_vpn)|\($f_srv)|\($f_ab)|\($f_rb)"
+  end
+end
+' 2>/dev/null)
+if [[ "${proxycheck[score]}" =~ ^[0-9]+$ ]];then
+if [ "${proxycheck[score]}" -lt 33 ];then
+proxycheck[risk]="${sscore[low]}"
+elif [ "${proxycheck[score]}" -lt 66 ];then
+proxycheck[risk]="${sscore[medium]}"
+elif [ "${proxycheck[score]}" -lt 90 ];then
+proxycheck[risk]="${sscore[high]}"
+else
+proxycheck[risk]="${sscore[veryhigh]}"
+fi
+fi
 }
 db_ipdata(){
 local temp_info="$Font_Cyan$Font_B${sinfo[database]}${Font_I}ipdata $Font_Suffix"
@@ -1247,27 +1692,16 @@ elif [ "$(calc_ip_net "$1" 255.255.0.0)" == "169.254.0.0" ];then
 echo 0
 elif [ "$(calc_ip_net "$1" 255.255.0.0)" == "192.168.0.0" ];then
 echo 0
-elif [ "$(calc_ip_net "$1" 255.255.255.0)" == "$(calc_ip_net "$2" 255.255.255.0)" ];then
+elif [ "$(calc_ip_net "$1" 255.254.0.0)" == "198.18.0.0" ];then
+echo 0
+elif [ -n "$2" ]&&[ "$(calc_ip_net "$1" 255.255.255.0)" == "$(calc_ip_net "$2" 255.255.255.0)" ];then
 echo 0
 else
 echo 1
 fi
 elif [ "$1" != "${1#*[0-9a-fA-F]:*}" ];then
-if [ "${1:0:3}" == "fe8" ];then
-echo 0
-elif [ "${1:0:3}" == "FE8" ];then
-echo 0
-elif [ "${1:0:2}" == "fc" ];then
-echo 0
-elif [ "${1:0:2}" == "FC" ];then
-echo 0
-elif [ "${1:0:2}" == "fd" ];then
-echo 0
-elif [ "${1:0:2}" == "FD" ];then
-echo 0
-elif [ "${1:0:2}" == "ff" ];then
-echo 0
-elif [ "${1:0:2}" == "FF" ];then
+local low="${1,,}"
+if [[ "$low" == fe8* || "$low" == fc* || "$low" == fd* || "$low" == ff* ]];then
 echo 0
 else
 echo 1
@@ -1277,32 +1711,52 @@ echo 1
 fi
 }
 function Check_DNS_1(){
-local resultdns=$(nslookup $1)
-local resultinlines=(${resultdns//$'\n'/ })
-for i in ${resultinlines[*]};do
-if [[ $i == "Name:" ]];then
-local resultdnsindex=$((resultindex+3))
-break
+if [ -n "$usePROXY" ];then
+echo 1
+return
 fi
-local resultindex=$((resultindex+1))
-done
-echo $(Check_DNS_IP ${resultinlines[$resultdnsindex]} ${resultinlines[1]})
+local first_ip ns_ip
+first_ip=$(dig +short +time=1 +tries=1 "$1" 2>/dev/null|grep -E '^[0-9a-fA-F:.]+$'|head -n 1)
+if [ -z "$first_ip" ];then
+echo 1
+return
+fi
+ns_ip=$(awk '/^nameserver[[:space:]]+/{print $2; exit}' /etc/resolv.conf 2>/dev/null)
+Check_DNS_IP "$first_ip" "$ns_ip"
 }
 function Check_DNS_2(){
-local resultdnstext=$(dig $1|grep "ANSWER:")
-local resultdnstext=${resultdnstext#*"ANSWER: "}
-local resultdnstext=${resultdnstext%", AUTHORITY:"*}
-if [ "$resultdnstext" == "0" ]||[ "$resultdnstext" == "1" ]||[ "$resultdnstext" == "2" ];then
+if [ -n "$usePROXY" ];then
+echo 1
+return
+fi
+local loc_cnt pub_cnt
+loc_cnt=$(dig +short +time=1 +tries=1 A "$1" 2>/dev/null|grep -cE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$')
+if [ "${loc_cnt:-0}" -ne 1 ];then
+echo 1
+return
+fi
+pub_cnt=$(dig +short +time=1 +tries=1 @1.1.1.1 A "$1" 2>/dev/null|grep -cE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$')
+if [ "${pub_cnt:-0}" -ge 3 ];then
 echo 0
 else
 echo 1
 fi
 }
 function Check_DNS_3(){
-local resultdnstext=$(dig "test$RANDOM$RANDOM.$1"|grep "ANSWER:")
-local resultdnstext=${resultdnstext#*"ANSWER: "}
-local resultdnstext=${resultdnstext%", AUTHORITY:"*}
-if [ "$resultdnstext" == "0" ]||[ -z "$resultdnstext" ];then
+if [ -n "$usePROXY" ];then
+echo 1
+return
+fi
+local probe="test${RANDOM}${RANDOM}.$1"
+local loc_ans pub_ans
+loc_ans=$(dig +time=1 +tries=1 "$probe" 2>/dev/null|sed -n 's/.*ANSWER: \([0-9]*\).*/\1/p'|head -n 1)
+if [ -z "$loc_ans" ]||[ "$loc_ans" = "0" ];then
+echo 1
+return
+fi
+pub_ans=$(dig +time=1 +tries=1 @1.1.1.1 "$probe" 2>/dev/null|sed -n 's/.*ANSWER: \([0-9]*\).*/\1/p'|head -n 1)
+[ -z "$pub_ans" ]&&pub_ans=$(dig +time=1 +tries=1 @8.8.8.8 "$probe" 2>/dev/null|sed -n 's/.*ANSWER: \([0-9]*\).*/\1/p'|head -n 1)
+if [ -z "$pub_ans" ]||[ "$pub_ans" != "0" ];then
 echo 1
 else
 echo 0
@@ -1399,10 +1853,10 @@ fi
 return
 fi
 local STmpresult SRegion=""
-STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com/" 2>/dev/null|gunzip 2>/dev/null)
+STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 --compressed -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Language: en" "https://www.tiktok.com/" 2>/dev/null)
 SRegion=$(_extract_tiktok_region "$STmpresult")
 if [ -z "$SRegion" ];then
-STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Encoding: gzip" -H "Accept-Language: en" "https://www.tiktok.com/explore" 2>/dev/null|gunzip 2>/dev/null)
+STmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -m 10 --compressed -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8" -H "Accept-Language: en" "https://www.tiktok.com/explore" 2>/dev/null)
 SRegion=$(_extract_tiktok_region "$STmpresult")
 fi
 if [ -n "$SRegion" ];then
@@ -1438,7 +1892,11 @@ local PreAssertion rc
 PreAssertion=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sS --max-time 10 -X POST "https://disney.api.edge.bamgrid.com/devices" -H "authorization: Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -H "content-type: application/json; charset=UTF-8" -d '{"deviceFamily":"browser","applicationRuntime":"chrome","deviceProfile":"windows","attributes":{}}' 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]||[[ -z $PreAssertion || $PreAssertion == "curl"* ]];then
+if [ "$1" = "6" ]&&{ [ "$rc" -eq 6 ]||[[ "$PreAssertion" == *"Could not resolve host"* ]]||[ -z "$(dig AAAA disney.api.edge.bamgrid.com +short 2>/dev/null|grep -m1 ':')" ]; };then
+disney[ustatus]="${smedia[v4only]}"
+else
 disney[ustatus]="${smedia[bad]}"
+fi
 disney[uregion]="${smedia[nodata]}"
 disney[utype]="${smedia[nodata]}"
 return
@@ -1462,10 +1920,9 @@ disney[uregion]="${smedia[nodata]}"
 disney[utype]="${smedia[nodata]}"
 return
 fi
-local PreDisneyCookie=$(echo "$Media_Cookie"|sed -n '1p')
-local disneycookie=$(echo "$PreDisneyCookie"|sed "s/DISNEYASSERTION/$assertion/g")
+local disneycookie="grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&latitude=0&longitude=0&platform=browser&subject_token=${assertion}&subject_token_type=urn%3Abamtech%3Aparams%3Aoauth%3Atoken-type%3Adevice"
 local TokenContent
-TokenContent=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sS --max-time 10 -X POST "https://disney.api.edge.bamgrid.com/token" -H "authorization: Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -d "$disneycookie" 2>&1)
+TokenContent=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sS --max-time 10 -X POST "https://disney.api.edge.bamgrid.com/token" -H "authorization: Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -H "content-type: application/x-www-form-urlencoded" -d "$disneycookie" 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]||[[ -z $TokenContent || $TokenContent == "curl"* ]];then
 disney[ustatus]="${smedia[bad]}"
@@ -1492,7 +1949,6 @@ disney[uregion]="${smedia[nodata]}"
 disney[utype]="${smedia[nodata]}"
 return
 fi
-local fakecontent=$(echo "$Media_Cookie"|sed -n '8p')
 local refreshToken=$(printf '%s' "$TokenContent"|jq -r '.refresh_token // empty')
 if [ -z "$refreshToken" ];then
 disney[ustatus]="${smedia[bad]}"
@@ -1500,9 +1956,10 @@ disney[uregion]="${smedia[nodata]}"
 disney[utype]="${smedia[nodata]}"
 return
 fi
-local disneycontent=$(echo "$fakecontent"|sed "s/ILOVEDISNEY/$refreshToken/g")
+local disneycontent
+disneycontent=$(jq -cn --arg rt "$refreshToken" '{"query":"mutation refreshToken($input: RefreshTokenInput!) {\n            refreshToken(refreshToken: $input) {\n                activeSession {\n                    sessionId\n                }\n            }\n        }","variables":{"input":{"refreshToken":$rt}}}')
 local tmpresult
-tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -X POST -sSL --max-time 10 "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql" -H "authorization: ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -d "$disneycontent" 2>&1)
+tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -X POST -sSL --max-time 10 "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql" -H "authorization: ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84" -H "content-type: application/json" -d "$disneycontent" 2>&1)
 if ! printf '%s' "$tmpresult"|jq . >/dev/null 2>&1;then
 disney[ustatus]="${smedia[bad]}"
 disney[uregion]="${smedia[nodata]}"
@@ -1645,8 +2102,15 @@ youtube[uregion]="  $Font_Red[CN]$Font_Green   "
 youtube[utype]="${smedia[nodata]}"
 return
 fi
+if grep -qiE 'sorry/index|g-recaptcha|unusual traffic' <<<"$tmpresult";then
+youtube[ustatus]="${smedia[limited]}"
+youtube[uregion]="${smedia[nodata]}"
+youtube[utype]="${smedia[nodata]}"
+return
+fi
 local region
 region=$(grep -oE '"contentRegion":"[A-Za-z]{2}"' <<<"$tmpresult"|head -n 1|sed -E 's/.*"([A-Za-z]{2})"/\1/')
+[[ -z $region ]]&&region=$(grep -oE '"INNERTUBE_CONTEXT_GL":"[A-Za-z]{2}"' <<<"$tmpresult"|head -n 1|sed -E 's/.*"([A-Za-z]{2})"/\1/')
 [[ -z $region ]]&&region=$(grep -oE '"countryCode":"[A-Za-z]{2}"' <<<"$tmpresult"|head -n 1|sed -E 's/.*"([A-Za-z]{2})"/\1/')
 region="${region^^}"
 if [ "$region" = "CN" ];then
@@ -1712,9 +2176,13 @@ amazon[ustatus]="${smedia[cn]}"
 amazon[uregion]="  $Font_Red[CN]$Font_Green   "
 amazon[utype]="${smedia[nodata]}"
 return
-elif [[ "$result" =~ ^(CU|IR|KP|SY)$ ]];then
+elif [[ "$result" =~ ^(CU|IR|KP|SY)$ ]]||grep -qE '"isServiceRestricted"[[:space:]]*:[[:space:]]*true' <<<"$tmpresult";then
 amazon[ustatus]="${smedia[no]}"
+if [[ "$result" =~ ^[A-Z]{2}$ ]];then
 amazon[uregion]="  [$result]   "
+else
+amazon[uregion]="${smedia[nodata]}"
+fi
 amazon[utype]="${smedia[nodata]}"
 return
 elif [[ "$result" =~ ^[A-Z]{2}$ ]];then
@@ -1742,10 +2210,10 @@ local result2=$(Check_DNS_2 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result2)
 local resp http_code="" html="" region=""
 local resolve_opt=""
-if [ "$1" = "6" ];then
+if [ "$1" = "6" ]&&[ -z "$usePROXY" ];then
 local dual_ipv6
-dual_ipv6=$(dig AAAA reddit.com +short|grep -m1 ':')
-[[ -z $dual_ipv6 ]]&&dual_ipv6=$(dig AAAA dualstack.reddit.map.fastly.net +short|grep -m1 ':')
+dual_ipv6=$(dig AAAA +time=2 +tries=1 reddit.com +short 2>/dev/null|grep -m1 ':')
+[[ -z $dual_ipv6 ]]&&dual_ipv6=$(dig AAAA +time=2 +tries=1 dualstack.reddit.map.fastly.net +short 2>/dev/null|grep -m1 ':')
 if [ -n "$dual_ipv6" ];then
 resolve_opt="--resolve www.reddit.com:443:[$dual_ipv6]"
 else
@@ -1775,7 +2243,11 @@ case "$http_code" in
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
 ;;
-403)reddit[ustatus]="${smedia[no]}"
+403|451)reddit[ustatus]="${smedia[no]}"
+reddit[uregion]="${smedia[nodata]}"
+reddit[utype]="${smedia[nodata]}"
+;;
+429)reddit[ustatus]="${smedia[limited]}"
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
 ;;
@@ -1808,7 +2280,7 @@ local checkunlockurl="www.instagram.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local sc pk resp http_code html mute="" region="" effective_url
+local sc pk resp rc http_code html mute="" region="" post_region="" effective_url
 local found=0
 local saw_blocked=0
 local -a ig_posts=("DgYNo9lBlfi:4042040655068157922" "DgdXP7MBPFz:4043490289862898035")
@@ -1816,32 +2288,45 @@ local item
 for item in "${ig_posts[@]}";do
 sc="${item%%:*}"
 resp=$(curl $CurlARG -$1 -sL --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}\n%{url_effective}' "https://www.instagram.com/p/${sc}/" 2>/dev/null)
+rc=$?
+if [ "$rc" -ne 0 ]||[ -z "$resp" ];then
+continue
+fi
 effective_url=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
 http_code=$(printf '%s' "$resp"|tail -n 2|head -n 1|tr -d '\r')
 html=$(printf '%s' "$resp"|sed '$d'|sed '$d')
-if [ -z "$region" ]&&[ -n "$html" ];then
-region=$(grep -oE '"PolarisSiteData",\[\],\{"country_code":"[A-Z]{2}"' <<<"$html"|head -n 1|sed -E 's/.*"country_code":"([A-Z]{2})"/\1/')
+if grep -qE "executeChallenge|Temporarily Blocked" <<<"$html";then
+continue
 fi
 if [ "$http_code" = "403" ]||[ "$http_code" = "451" ];then
 saw_blocked=1
 break
 fi
-if [[ "$effective_url" == *"/accounts/login"* ]]||[ "$http_code" = "429" ];then
+if [[ "$effective_url" == *"/accounts/login"* ]]||[[ "$effective_url" == *"/challenge"* ]]||[ "$http_code" = "429" ];then
 continue
 fi
 if [ "$http_code" = "200" ];then
+post_region=$(grep -oE '"PolarisSiteData",\[\],\{"country_code":"[A-Z]{2}"' <<<"$html"|head -n 1|sed -E 's/.*"country_code":"([A-Z]{2})"/\1/')
 mute=$(grep -oE '"music_consumption_info":\{[^}]*"should_mute_audio":(true|false)' <<<"$html"|head -n 1|sed -E 's/.*"should_mute_audio":(true|false).*/\1/')
 if [ "$mute" = "false" ]||[ "$mute" = "true" ];then
+[ -n "$post_region" ]&&region="$post_region"
 found=1
 break
 fi
+[ -z "$region" ]&&[ -n "$post_region" ]&&region="$post_region"
 fi
 done
 if [ "$found" -eq 0 ]&&[ "$saw_blocked" -eq 0 ];then
-local cj home_html lsd csrf gql_resp
-cj=$(mktemp)
-home_html=$(curl $CurlARG -$1 -sL --tlsv1.3 -c "$cj" --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 "https://www.instagram.com/" 2>/dev/null)
-if [ -z "$region" ]&&[ -n "$home_html" ];then
+local cj home_resp home_rc home_code home_url home_html lsd csrf gql_resp gql_rc gql_code gql_body
+_init_work_root && cj=$(mktemp "${_WORK_ROOT}/XXXXXX" 2>/dev/null) || cj=$(mktemp)
+home_resp=$(curl $CurlARG -$1 -sL --tlsv1.3 -c "$cj" --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}\n%{url_effective}' "https://www.instagram.com/" 2>/dev/null)
+home_rc=$?
+if [ "$home_rc" -eq 0 ]&&[ -n "$home_resp" ];then
+home_url=$(printf '%s' "$home_resp"|tail -n 1|tr -d '\r')
+home_code=$(printf '%s' "$home_resp"|tail -n 2|head -n 1|tr -d '\r')
+home_html=$(printf '%s' "$home_resp"|sed '$d'|sed '$d')
+if [ "$home_code" = "200" ]&&[[ "$home_url" != *"/accounts/login"* ]]&&[[ "$home_url" != *"/challenge"* ]]&&! grep -qE "executeChallenge|Temporarily Blocked" <<<"$home_html";then
+if [ -z "$region" ];then
 region=$(grep -oE '"PolarisSiteData",\[\],\{"country_code":"[A-Z]{2}"' <<<"$home_html"|head -n 1|sed -E 's/.*"country_code":"([A-Z]{2})"/\1/')
 fi
 lsd=$(grep -oE '"LSD",\[\],\{"token":"[^"]+"' <<<"$home_html"|head -n 1|sed -E 's/.*"token":"([^"]+)"/\1/')
@@ -1851,13 +2336,20 @@ sc="${item%%:*}"
 pk="${item##*:}"
 curl $CurlARG -$1 -s --tlsv1.3 -b "$cj" -c "$cj" --user-agent "$UA_Browser" -H 'Accept: */*' -H 'X-IG-App-ID: 936619743392459' -H 'X-ASBD-ID: 129477' -H 'X-IG-WWW-Claim: 0' -H 'Origin: https://www.instagram.com' -H "Referer: https://www.instagram.com/p/${sc}/" --max-time 10 "https://www.instagram.com/api/v1/web/get_ruling_for_content/?content_type=MEDIA&target_id=${pk}" >/dev/null 2>&1
 csrf=$(awk '$6=="csrftoken"{print $7}' "$cj"|tail -n 1)
-gql_resp=$(curl $CurlARG -$1 -s --tlsv1.3 -X POST -b "$cj" --user-agent "$UA_Browser" -H 'Accept: */*' -H 'Content-Type: application/x-www-form-urlencoded' -H 'X-IG-App-ID: 936619743392459' -H 'X-ASBD-ID: 129477' -H 'X-IG-WWW-Claim: 0' -H 'X-FB-Friendly-Name: PolarisLoggedOutDesktopWWWPostRootContentQuery' -H "X-CSRFToken: ${csrf}" -H "X-FB-LSD: ${lsd}" -H 'X-Requested-With: XMLHttpRequest' -H 'Origin: https://www.instagram.com' -H "Referer: https://www.instagram.com/p/${sc}/" -H 'Sec-Fetch-Site: same-origin' -H 'Sec-Fetch-Mode: cors' -H 'Sec-Fetch-Dest: empty' --data-urlencode "lsd=${lsd}" --data-urlencode 'fb_api_caller_class=RelayModern' --data-urlencode 'fb_api_req_friendly_name=PolarisLoggedOutDesktopWWWPostRootContentQuery' --data-urlencode 'server_timestamps=true' --data-urlencode "variables={\"media_id\":\"${pk}\"}" --data-urlencode 'doc_id=27130156389949648' --compressed --max-time 10 "https://www.instagram.com/api/graphql" 2>/dev/null)
-mute=$(grep -oE '"music_consumption_info":\{[^}]*"should_mute_audio":(true|false)' <<<"$gql_resp"|head -n 1|sed -E 's/.*"should_mute_audio":(true|false).*/\1/')
+gql_resp=$(curl $CurlARG -$1 -s --tlsv1.3 -X POST -b "$cj" --user-agent "$UA_Browser" -H 'Accept: */*' -H 'Content-Type: application/x-www-form-urlencoded' -H 'X-IG-App-ID: 936619743392459' -H 'X-ASBD-ID: 129477' -H 'X-IG-WWW-Claim: 0' -H 'X-FB-Friendly-Name: PolarisLoggedOutDesktopWWWPostRootContentQuery' -H "X-CSRFToken: ${csrf}" -H "X-FB-LSD: ${lsd}" -H 'X-Requested-With: XMLHttpRequest' -H 'Origin: https://www.instagram.com' -H "Referer: https://www.instagram.com/p/${sc}/" -H 'Sec-Fetch-Site: same-origin' -H 'Sec-Fetch-Mode: cors' -H 'Sec-Fetch-Dest: empty' --data-urlencode "lsd=${lsd}" --data-urlencode 'fb_api_caller_class=RelayModern' --data-urlencode 'fb_api_req_friendly_name=PolarisLoggedOutDesktopWWWPostRootContentQuery' --data-urlencode 'server_timestamps=true' --data-urlencode "variables={\"media_id\":\"${pk}\"}" --data-urlencode 'doc_id=27130156389949648' --compressed --max-time 10 --write-out '\n%{http_code}' "https://www.instagram.com/api/graphql" 2>/dev/null)
+gql_rc=$?
+[ "$gql_rc" -ne 0 ]&&continue
+gql_code=$(printf '%s' "$gql_resp"|tail -n 1|tr -d '\r')
+gql_body=$(printf '%s' "$gql_resp"|sed '$d')
+[ "$gql_code" != "200" ]&&continue
+mute=$(grep -oE '"music_consumption_info":\{[^}]*"should_mute_audio":(true|false)' <<<"$gql_body"|head -n 1|sed -E 's/.*"should_mute_audio":(true|false).*/\1/')
 if [ "$mute" = "false" ]||[ "$mute" = "true" ];then
 found=1
 break
 fi
 done
+fi
+fi
 fi
 rm -f "$cj"
 fi
@@ -1868,14 +2360,14 @@ elif [[ "$region" =~ ^[A-Z]{2}$ ]];then
 reg_cell="  [$region]   "
 fi
 if [ "$found" -eq 1 ];then
-if [ "$mute" = "false" ];then
-instagram_audio[ustatus]="${smedia[yes]}"
-instagram_audio[uregion]="$reg_cell"
-instagram_audio[utype]="$resultunlocktype"
-elif [ "$region" = "CN" ];then
+if [ "$region" = "CN" ];then
 instagram_audio[ustatus]="${smedia[cn]}"
 instagram_audio[uregion]="$reg_cell"
 instagram_audio[utype]="${smedia[nodata]}"
+elif [ "$mute" = "false" ];then
+instagram_audio[ustatus]="${smedia[yes]}"
+instagram_audio[uregion]="$reg_cell"
+instagram_audio[utype]="$resultunlocktype"
 else
 instagram_audio[ustatus]="${smedia[no]}"
 instagram_audio[uregion]="$reg_cell"
@@ -1902,42 +2394,84 @@ show_progress_bar "$temp_info" $((40-5-${sinfo[lsocial]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 meta=()
-local checkunlockurl="www.facebook.com"
+local checkunlockurl="www.meta.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local resp http_code html region=""
-resp=$(curl $CurlARG -$1 -sL --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}' "https://www.facebook.com/business/" 2>/dev/null)
-http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
-html=$(printf '%s' "$resp"|sed '$d')
-if [ "$http_code" = "200" ];then
-region=$(grep -oE '"country":"[A-Z]{2}","salesRegion"' <<<"$html"|head -n 1|sed -E 's/.*"country":"([A-Z]{2})".*/\1/')
+local legal_hdr legal_rc legal_code="" legal_loc="" legal_cc=""
+local resp rc http_code effective_url html biz_cc=""
+local saw_blocked=0
+# 1. Primary: Meta legal jurisdiction redirect (no -L, no Accept-Language bias)
+legal_hdr=$(curl $CurlARG -$1 -s -D - -o /dev/null --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --max-time 10 "https://www.meta.com/legal/" 2>/dev/null)
+legal_rc=$?
+if [ "$legal_rc" -eq 0 ]&&[ -n "$legal_hdr" ];then
+legal_code=$(printf '%s' "$legal_hdr"|awk 'BEGIN{c=""} /^HTTP\//{c=$2} END{print c}'|tr -d '\r')
+legal_loc=$(printf '%s' "$legal_hdr"|grep -i '^[[:space:]]*location:'|tail -n 1|sed -E 's/\r$//; s/^[[:space:]]*[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*//; s/[[:space:]]*$//')
+if [[ "$legal_code" =~ ^(301|302|307|308)$ ]];then
+local legal_path=""
+if [[ "$legal_loc" =~ ^https?://(www\.)?meta\.com(/.*)$ ]];then
+legal_path="${BASH_REMATCH[2]}"
+elif [[ "$legal_loc" == /* ]];then
+legal_path="$legal_loc"
 fi
-if [ -z "$region" ]&&[ "$http_code" != "403" ]&&[ "$http_code" != "451" ];then
-local resp2 code2 html2
-resp2=$(curl $CurlARG -$1 -sL --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}' "https://www.meta.com/about/" 2>/dev/null)
-code2=$(printf '%s' "$resp2"|tail -n 1|tr -d '\r')
-html2=$(printf '%s' "$resp2"|sed '$d')
-if [ "$code2" = "200" ];then
-region=$(grep -oE 'DollyLocalizationConfig",\[\],\{"?country"?:"[A-Z]{2}"' <<<"$html2"|head -n 1|sed -E 's/.*"?country"?:"([A-Z]{2})".*/\1/')
-[[ -z "$http_code" || "$http_code" == "000" ]]&&http_code="$code2"
+if [[ "$legal_path" =~ ^/[A-Za-z]{2}-([A-Za-z]{2})(/|$) ]];then
+legal_cc="${BASH_REMATCH[1]^^}"
+elif [[ "$legal_path" =~ ^/([A-Za-z]{2})(/|$) ]];then
+local _seg="${BASH_REMATCH[1]^^}"
+case "$_seg" in
+EN|ZH|JA|KO|HE|EL|HI|DA|NB)legal_cc="" ;;
+*)legal_cc="$_seg" ;;
+esac
+fi
+[ "$legal_cc" = "UK" ]&&legal_cc="GB"
+fi
+if [ "$legal_code" = "403" ]||[ "$legal_code" = "451" ];then
+saw_blocked=1
 fi
 fi
-if [ -z "$region" ]&&[ "$http_code" != "403" ]&&[ "$http_code" != "451" ];then
-local resp3 code3 html3
-resp3=$(curl $CurlARG -$1 -sL --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}' "https://www.whatsapp.com/" 2>/dev/null)
-code3=$(printf '%s' "$resp3"|tail -n 1|tr -d '\r')
-html3=$(printf '%s' "$resp3"|sed '$d')
-if [ "$code3" = "200" ];then
-region=$(grep -oE '"?ipCountry"?:"[A-Z]{2}"' <<<"$html3"|head -n 1|sed -E 's/.*"?"?ipCountry"?:"([A-Z]{2})".*/\1/')
-[[ -z "$http_code" || "$http_code" == "000" ]]&&http_code="$code3"
-fi
-fi
-if [ "$http_code" = "403" ]||[ "$http_code" = "451" ];then
-meta[ustatus]="${smedia[no]}"
-meta[uregion]="${smedia[nodata]}"
+# Short-circuit if meta.com/legal/ already flags CN
+if [ "$legal_cc" = "CN" ];then
+meta[ustatus]="${smedia[cn]}"
+meta[uregion]="  $Font_Red[CN]$Font_Green   "
 meta[utype]="${smedia[nodata]}"
-elif [[ "$region" == "CN" ]];then
+return
+fi
+# 2. Secondary cross-check: Facebook Business (fallback WhatsApp) — either CN -> China [CN]
+resp=$(curl $CurlARG -$1 -sL --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}\n%{url_effective}' "https://www.facebook.com/business/" 2>/dev/null)
+rc=$?
+if [ "$rc" -eq 0 ]&&[ -n "$resp" ];then
+effective_url=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
+http_code=$(printf '%s' "$resp"|tail -n 2|head -n 1|tr -d '\r')
+html=$(printf '%s' "$resp"|sed '$d'|sed '$d')
+if ! grep -qE "executeChallenge|Temporarily Blocked" <<<"$html";then
+if [ "$http_code" = "403" ]||[ "$http_code" = "451" ];then
+saw_blocked=1
+elif [ "$http_code" = "200" ]&&[[ "$effective_url" != *"/login"* ]]&&[[ "$effective_url" != *"/checkpoint"* ]];then
+biz_cc=$(grep -oE '"country"[[:space:]]*:[[:space:]]*"[A-Za-z]{2}"[[:space:]]*,[[:space:]]*"salesRegion"' <<<"$html"|head -n 1|sed -E 's/.*"country"[[:space:]]*:[[:space:]]*"([A-Za-z]{2})".*/\1/')
+biz_cc="${biz_cc^^}"
+fi
+fi
+fi
+if [ -z "$biz_cc" ]&&[ "$saw_blocked" -eq 0 ];then
+local resp2 rc2 code2 url2 html2
+resp2=$(curl $CurlARG -$1 -sL --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Mode: navigate' -H 'Sec-Fetch-Site: none' --compressed --max-time 10 --write-out '\n%{http_code}\n%{url_effective}' "https://www.whatsapp.com/" 2>/dev/null)
+rc2=$?
+if [ "$rc2" -eq 0 ]&&[ -n "$resp2" ];then
+url2=$(printf '%s' "$resp2"|tail -n 1|tr -d '\r')
+code2=$(printf '%s' "$resp2"|tail -n 2|head -n 1|tr -d '\r')
+html2=$(printf '%s' "$resp2"|sed '$d'|sed '$d')
+if ! grep -qE "executeChallenge|Temporarily Blocked" <<<"$html2";then
+if [ "$code2" = "403" ]||[ "$code2" = "451" ];then
+saw_blocked=1
+elif [ "$code2" = "200" ]&&[[ "$url2" != *"/login"* ]]&&[[ "$url2" != *"/checkpoint"* ]];then
+biz_cc=$(grep -oE '"?ipCountry"?[[:space:]]*:[[:space:]]*"[A-Za-z]{2}"' <<<"$html2"|head -n 1|sed -E 's/.*ipCountry"?[[:space:]]*:[[:space:]]*"([A-Za-z]{2})".*/\1/')
+biz_cc="${biz_cc^^}"
+fi
+fi
+fi
+fi
+local region="${biz_cc:-$legal_cc}"
+if [ "$legal_cc" = "CN" ]||[ "$biz_cc" = "CN" ];then
 meta[ustatus]="${smedia[cn]}"
 meta[uregion]="  $Font_Red[CN]$Font_Green   "
 meta[utype]="${smedia[nodata]}"
@@ -1945,10 +2479,10 @@ elif [[ "$region" =~ ^[A-Z]{2}$ ]];then
 meta[ustatus]="${smedia[yes]}"
 meta[uregion]="  [$region]   "
 meta[utype]="$resultunlocktype"
-elif [ "$http_code" = "200" ];then
-meta[ustatus]="${smedia[yes]}"
+elif [ "$saw_blocked" -eq 1 ];then
+meta[ustatus]="${smedia[no]}"
 meta[uregion]="${smedia[nodata]}"
-meta[utype]="$resultunlocktype"
+meta[utype]="${smedia[nodata]}"
 else
 meta[ustatus]="${smedia[bad]}"
 meta[uregion]="${smedia[nodata]}"
@@ -2019,73 +2553,77 @@ show_progress_bar "$temp_info" $((40-8-${sinfo[lai]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
 chatgpt=()
-local checkunlockurl="chat.openai.com"
+local checkunlockurl="chatgpt.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result2=$(Check_DNS_2 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
-local checkunlockurl="ios.chat.openai.com"
+checkunlockurl="ios.chat.openai.com"
 local result4=$(Check_DNS_1 $checkunlockurl)
 local result5=$(Check_DNS_2 $checkunlockurl)
 local result6=$(Check_DNS_3 $checkunlockurl)
-local checkunlockurl="api.openai.com"
+checkunlockurl="api.openai.com"
 local result7=$(Check_DNS_1 $checkunlockurl)
 local result8=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result2 $result3 $result4 $result5 $result6 $result7 $result8)
-local tmpresult1=$(curl $CurlARG -$1 -sS --max-time 10 'https://api.openai.com/compliance/cookie_requirements' -H 'authority: api.openai.com' -H 'accept: */*' -H 'accept-language: zh-CN,zh;q=0.9' -H 'authorization: Bearer null' -H 'content-type: application/json' -H 'origin: https://platform.openai.com' -H 'referer: https://platform.openai.com/' -H 'sec-ch-ua: "Microsoft Edge";v="119", "Chromium";v="119", "Not?A_Brand";v="24"' -H 'sec-ch-ua-mobile: ?0' -H 'sec-ch-ua-platform: "Windows"' -H 'sec-fetch-dest: empty' -H 'sec-fetch-mode: cors' -H 'sec-fetch-site: same-site' -H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36 Edg/119.0.0.0' 2>&1)
-local tmpresult2=$(curl $CurlARG -$1 -sS --max-time 10 'https://ios.chat.openai.com/' -H 'authority: ios.chat.openai.com' -H 'accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7' -H 'accept-language: zh-CN,zh;q=0.9' -H 'sec-ch-ua: "Microsoft Edge";v="119", "Chromium";v="119", "Not?A_Brand";v="24"' -H 'sec-ch-ua-mobile: ?0' -H 'sec-ch-ua-platform: "Windows"' -H 'sec-fetch-dest: document' -H 'sec-fetch-mode: navigate' -H 'sec-fetch-site: none' -H 'sec-fetch-user: ?1' -H 'upgrade-insecure-requests: 1' -H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36 Edg/119.0.0.0' 2>&1)
-local result1=$(echo $tmpresult1|grep unsupported_country)
-local result2=$(echo $tmpresult2|grep VPN)
-if [ -n "$result1" ];then
-code=$(curl $CurlARG -$1 -o /dev/null -sS --max-time 10 \
-'https://chatgpt.com/favicon.ico' \
--H 'accept: image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8' \
--H 'authority: chatgpt.com' \
--H 'accept: */*' \
--H 'accept-language: zh-CN,zh;q=0.9' \
--H 'authorization: Bearer null' \
--H 'content-type: application/json' \
--H 'origin: https://chatgpt.com' \
--H 'referer: https://chatgpt.com/' \
--H 'sec-ch-ua: "Microsoft Edge";v="119", "Chromium";v="119", "Not?A_Brand";v="24"' \
--H 'sec-ch-ua-mobile: ?0' \
--H 'sec-ch-ua-platform: "Windows"' \
--H 'sec-fetch-dest: empty' \
--H 'sec-fetch-mode: cors' \
--H 'sec-fetch-site: same-site' \
--H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36 Edg/119.0.0.0' \
--w "%{http_code}" 2>&1)
-[[ $code != "403" ]]&&result1=""
+local tmpresult1=$(curl $CurlARG -$1 -sS --max-time 10 'https://api.openai.com/compliance/cookie_requirements' -H 'authority: api.openai.com' -H 'accept: */*' -H 'accept-language: en-US,en;q=0.9' -H 'authorization: Bearer null' -H 'content-type: application/json' -H 'origin: https://platform.openai.com' -H 'referer: https://platform.openai.com/' --user-agent "$UA_Browser" 2>&1)
+local tmpresult2=$(curl $CurlARG -$1 -sS --max-time 10 'https://ios.chat.openai.com/' -H 'authority: ios.chat.openai.com' -H 'accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'accept-language: en-US,en;q=0.9' --user-agent "$UA_Browser" 2>&1)
+local r1="" r2=""
+grep -qiE 'unsupported_country|not available in your country' <<<"$tmpresult1"&&r1="1"
+grep -qiE 'VPN|unsupported_country|disallowed_isp' <<<"$tmpresult2"&&r2="1"
+if [ -n "$r1" ];then
+local code
+code=$(curl $CurlARG -$1 -o /dev/null -sS --max-time 10 'https://chatgpt.com/favicon.ico' -H 'authority: chatgpt.com' -H 'origin: https://chatgpt.com' -H 'referer: https://chatgpt.com/' --user-agent "$UA_Browser" -w "%{http_code}" 2>/dev/null|tr -d '\r')
+[ "$code" = "200" ]&&r1=""
 fi
-local countryCode="$(curl $CurlARG -$1 --max-time 10 -sS https://chat.openai.com/cdn-cgi/trace 2>&1|grep "loc="|awk -F= '{print $2}'|tr -d '\r')"
-if [ -z "$result2" ]&&[ -z "$result1" ]&&[[ $tmpresult1 != "curl"* ]]&&[[ $tmpresult2 != "curl"* ]];then
-chatgpt[ustatus]="${smedia[yes]}"
-chatgpt[uregion]="  [$countryCode]   "
-chatgpt[utype]="$resultunlocktype"
-elif [ -n "$result1" ];then
+local countryCode
+countryCode=$(curl $CurlARG -$1 --max-time 10 -sS "https://chatgpt.com/cdn-cgi/trace" 2>/dev/null|grep "loc="|awk -F= '{print $2}'|tr -d '\r')
 countryCode="${countryCode^^}"
+local reg_cell="${smedia[nodata]}"
+if [ "$countryCode" = "CN" ];then
+reg_cell="  $Font_Red[CN]$Font_Green   "
+elif [[ "$countryCode" =~ ^[A-Z]{2}$ ]];then
+reg_cell="  [$countryCode]   "
+fi
+if [ -z "$r2" ]&&[ -z "$r1" ]&&[[ -n $tmpresult1 && $tmpresult1 != "curl"* ]]&&[[ -n $tmpresult2 && $tmpresult2 != "curl"* ]];then
 if [ "$countryCode" = "CN" ];then
 chatgpt[ustatus]="${smedia[cn]}"
-chatgpt[uregion]="  $Font_Red[CN]$Font_Green   "
-elif [[ "$countryCode" =~ ^[A-Z]{2}$ ]];then
-chatgpt[ustatus]="${smedia[no]}"
-chatgpt[uregion]="  [$countryCode]   "
+chatgpt[uregion]="$reg_cell"
+chatgpt[utype]="${smedia[nodata]}"
+else
+chatgpt[ustatus]="${smedia[yes]}"
+chatgpt[uregion]="$reg_cell"
+chatgpt[utype]="$resultunlocktype"
+fi
+elif [ -n "$r1" ];then
+if [ "$countryCode" = "CN" ];then
+chatgpt[ustatus]="${smedia[cn]}"
 else
 chatgpt[ustatus]="${smedia[no]}"
-chatgpt[uregion]="${smedia[nodata]}"
 fi
+chatgpt[uregion]="$reg_cell"
 chatgpt[utype]="${smedia[nodata]}"
-elif [ -z "$result1" ]&&[ -n "$result2" ]&&[[ $tmpresult1 != "curl"* ]];then
+elif [ -z "$r1" ]&&[ -n "$r2" ]&&[[ -n $tmpresult1 && $tmpresult1 != "curl"* ]];then
 chatgpt[ustatus]="${smedia[web]}"
-chatgpt[uregion]="  [$countryCode]   "
+chatgpt[uregion]="$reg_cell"
 chatgpt[utype]="$resultunlocktype"
-elif [[ $tmpresult1 == "curl"* ]]&&[ -n "$result2" ];then
+elif [[ -z $tmpresult1 || $tmpresult1 == "curl"* ]]&&[ -n "$r2" ];then
+if [ "$countryCode" = "CN" ];then
+chatgpt[ustatus]="${smedia[cn]}"
+else
 chatgpt[ustatus]="${smedia[no]}"
-chatgpt[uregion]="${smedia[nodata]}"
+fi
+chatgpt[uregion]="$reg_cell"
 chatgpt[utype]="${smedia[nodata]}"
-elif [[ $1 -eq 6 ]]&&[ -z "$result2" ]&&[[ $tmpresult2 != "curl"* ]];then
+elif [[ $1 -eq 6 ]]&&[ -z "$r2" ]&&[[ -n $tmpresult2 && $tmpresult2 != "curl"* ]];then
+if [ "$countryCode" = "CN" ];then
+chatgpt[ustatus]="${smedia[cn]}"
+chatgpt[uregion]="$reg_cell"
+chatgpt[utype]="${smedia[nodata]}"
+else
 chatgpt[ustatus]="${smedia[yes]}"
-chatgpt[uregion]="  [$countryCode]   "
+chatgpt[uregion]="$reg_cell"
 chatgpt[utype]="$resultunlocktype"
+fi
 else
 chatgpt[ustatus]="${smedia[bad]}"
 chatgpt[uregion]="${smedia[nodata]}"
@@ -2096,101 +2634,359 @@ get_sorted_mx_records(){
 local domain=$1
 dig +short MX $domain|sort -n|head -1|awk '{print $2}'
 }
+_probe_smtp_mx(){
+local mx="$1" ver="$2" use_curl_smtp="$3"
+local fam=""
+if [ -z "$usePROXY" ];then
+case "$ver" in
+4)fam="-4" ;;
+6)fam="-6" ;;
+esac
+fi
+if [ "$use_curl_smtp" = "1" ];then
+local out rej_code
+out=$(curl $CurlARG $fam -v --connect-timeout 4 --max-time 6 -X NOOP "smtp://${mx}:25/ipquality.local" 2>&1)
+rej_code=$(grep -oE '^< (421|450|451|452|550|551|552|553|554)[ -]' <<<"$out"|head -n 1|awk '{print $2}')
+if [ -n "$rej_code" ];then
+printf 'reject|%s\n' "$rej_code"
+return 0
+fi
+if grep -qE '^< 250[ -]' <<<"$out";then
+printf 'ok|250\n'
+return 0
+fi
+if grep -qE '^< 220[ -]' <<<"$out"&&! grep -qE '^< [45][0-9]{2}[ -]' <<<"$out";then
+printf 'ok|220\n'
+return 0
+fi
+printf 'fail|000\n'
+return 0
+fi
+if [ -n "$usePROXY" ];then
+printf 'fail|000\n'
+return 0
+fi
+local to_bin=""
+command -v timeout >/dev/null 2>&1&&to_bin="timeout"
+[ -z "$to_bin" ]&&command -v gtimeout >/dev/null 2>&1&&to_bin="gtimeout"
+if [ -z "$to_bin" ];then
+printf 'fail|000\n'
+return 0
+fi
+local dev_res
+dev_res=$("$to_bin" 5 bash -c '
+exec 3<>"/dev/tcp/$1/25" 2>/dev/null || exit 1
+code=""
+while IFS= read -r -t 4 line <&3;do
+  line=$(printf "%s" "$line"|tr -d "\r")
+  code="${line:0:3}"
+  [ "${line:3:1}" != "-" ]&&break
+done
+if [[ "$code" =~ ^(421|450|451|452|550|551|552|553|554)$ ]];then
+  printf "reject|%s\n" "$code"; exec 3>&-; exit 0
+fi
+[ "$code" != "220" ]&&{ exec 3>&-; exit 1; }
+printf "EHLO ipquality.local\r\n" >&3
+ecode=""
+while IFS= read -r -t 4 line <&3;do
+  line=$(printf "%s" "$line"|tr -d "\r")
+  ecode="${line:0:3}"
+  [ "${line:3:1}" != "-" ]&&break
+done
+printf "QUIT\r\n" >&3 2>/dev/null
+exec 3>&-
+if [[ "$ecode" =~ ^(421|450|451|452|550|551|552|553|554)$ ]];then
+  printf "reject|%s\n" "$ecode"
+elif [ "$ecode" = "250" ];then
+  printf "ok|250\n"
+else
+  printf "ok|220\n"
+fi
+' _ "$mx" 2>/dev/null)
+if [ -n "$dev_res" ];then
+printf '%s\n' "$dev_res"
+else
+printf 'fail|000\n'
+fi
+}
 check_email_service(){
-local service=$1
-local port=25
-local expected_response="220"
+local service="$1" ver="${2:-4}" use_curl_smtp="${3:-1}"
 local domain=""
-local host=""
-local response=""
-local success="false"
-case $service in
+case "$service" in
 "Gmail")domain="gmail.com";;
 "Outlook")domain="outlook.com";;
 "Yahoo")domain="yahoo.com";;
 "Apple")domain="me.com";;
-"MailRU")domain="mail.ru";;
-"AOL")domain="aol.com";;
-"GMX")domain="gmx.com";;
-"MailCOM")domain="mail.com";;
-"163")domain="163.com";;
-"Sohu")domain="sohu.com";;
-"Sina")domain="sina.com";;
 "QQ")domain="qq.com";;
-*)return
+"GMX")domain="gmx.com";;
+"163")domain="163.com";;
+"Proton")domain="proton.me";;
+"Fastmail")domain="fastmail.com";;
+"Zoho")domain="zoho.com";;
+"Yandex")domain="yandex.ru";;
+*)return 0 ;;
 esac
-if [[ -z $host ]];then
-local mx_hosts=($(get_sorted_mx_records $domain))
-for host in "${mx_hosts[@]}";do
-response=$(timeout 5 bash -c "echo -e 'QUIT\r\n' | nc -s $IP -w4 $host $port 2>&1")
-smail_response[$service]=$response
-if [[ $response == *"$expected_response"* ]];then
-success="true"
-smail[$service]="$Font_Black+$Font_Suffix$Back_Green$Font_White$Font_B$service$Font_Suffix"
-smailstatus[$service]="true"
-smail[remote]=1
+local -a mx_hosts=()
+local mx_h
+while IFS= read -r mx_h;do
+[ -n "$mx_h" ]&&mx_hosts+=("$mx_h")
+done < <(dig +short +time=2 +tries=1 MX "$domain" 2>/dev/null|sort -n|awk '{sub(/\.$/,"",$2); if($2!="" && $2!=".") print $2}'|head -n 2)
+local state="fail" code="000" res
+for mx_h in "${mx_hosts[@]}";do
+res=$(_probe_smtp_mx "$mx_h" "$ver" "$use_curl_smtp")
+state="${res%%|*}"
+code="${res#*|}"
+if [ "$state" = "ok" ]||[ "$state" = "reject" ];then
 break
 fi
 done
-else
-response=$(timeout 5 bash -c "echo -e 'QUIT\r\n' | nc -s $IP -w4 $host $port 2>&1")
-if [[ $response == *"$expected_response"* ]];then
-success="true"
-smail[$service]="$Font_Black+$Font_Suffix$Back_Green$Font_White$Font_B$service$Font_Suffix"
+case "$state" in
+ok)
+smail[$service]="${Font_Black}+${Font_Suffix}${Back_Green}${Font_White}${Font_B}${service}${Font_Suffix}"
 smailstatus[$service]="true"
+smaildetail[$service]="ok"
 smail[remote]=1
-fi
-fi
-if [[ $success == "false" ]];then
-smail[$service]="$Font_Black-$Font_Suffix$Back_Red$Font_White$Font_B$service$Font_Suffix"
+smail[local]=1
+;;
+reject)
+smail[$service]="${Font_Black}!${Font_Suffix}${Back_Yellow}${Font_White}${Font_B}${service}${Font_Suffix}"
 smailstatus[$service]="false"
-fi
+smaildetail[$service]="rejected"
+smail[remote]=1
+smail[local]=1
+;;
+*)
+smail[$service]="${Font_Black}-${Font_Suffix}${Back_Red}${Font_White}${Font_B}${service}${Font_Suffix}"
+smailstatus[$service]="false"
+smaildetail[$service]="unreachable"
+;;
+esac
 }
 check_mail(){
-ss -tano|grep -q ":25\b"&&smail[local]=2||smail[local]=0
-if [[ smail[local] -ne 2 && -z $usePROXY ]];then
-local response=$(timeout 10 bash -c "echo -e 'QUIT\r\n' | nc -s $IP -p25 -w9 smtp.mailgun.org 25 2>&1")
-[[ $response == *"220"* ]]&&smail[local]=1
-fi
-[[ -n $usePROXY ]]&&smail[local]=0
+local ver="${1:-4}"
+smail[local]=0
 smail[remote]=0
-services=("Gmail" "Outlook" "Yahoo" "Apple" "QQ" "MailRU" "AOL" "GMX" "MailCOM" "163" "Sohu" "Sina")
-for service in "${services[@]}";do
-local temp_info="$Font_Cyan$Font_B${sinfo[mail]}$Font_I$service$Font_Suffix "
-((ibar_step+=3))
-show_progress_bar "$temp_info" $((40-1-${#service}-${sinfo[lmail]}))&
-bar_pid="$!"&&disown "$bar_pid"
-check_email_service $service
-kill_progress_bar
+smail[proxy_skip]=0
+smail[skipped]=0
+if [ -n "$xproxy" ]&&[[ "${xproxy,,}" =~ ^https?:// ]];then
+smail[proxy_skip]=1
+local svc
+for svc in "${services[@]}";do
+smailstatus[$svc]="null"
+smaildetail[$svc]="skipped"
 done
+return 0
+fi
+local use_curl_smtp=0
+curl -V 2>/dev/null|grep -qiE '^Protocols:.*\bsmtp\b'&&use_curl_smtp=1
+_init_work_root || return 0
+local tmpd
+tmpd=$(mktemp -d "${_WORK_ROOT}/XXXXXX" 2>/dev/null) || return 0
+local svc
+for svc in "${services[@]}";do
+(
+check_email_service "$svc" "$ver" "$use_curl_smtp"
+printf '%s|%s\n' "${smaildetail[$svc]:-unreachable}" "${smailstatus[$svc]:-false}" >"$tmpd/${svc}.res"
+) &
+done
+wait
+local det st
+for svc in "${services[@]}";do
+det="unreachable"
+st="false"
+if [ -s "$tmpd/${svc}.res" ];then
+IFS='|' read -r det st <"$tmpd/${svc}.res"
+fi
+smaildetail[$svc]="$det"
+smailstatus[$svc]="$st"
+case "$det" in
+ok)
+smail[$svc]="${Font_Black}+${Font_Suffix}${Back_Green}${Font_White}${Font_B}${svc}${Font_Suffix}"
+smail[remote]=1
+smail[local]=1
+;;
+rejected)
+smail[$svc]="${Font_Black}!${Font_Suffix}${Back_Yellow}${Font_White}${Font_B}${svc}${Font_Suffix}"
+smail[remote]=1
+smail[local]=1
+;;
+*)
+smail[$svc]="${Font_Black}-${Font_Suffix}${Back_Red}${Font_White}${Font_B}${svc}${Font_Suffix}"
+;;
+esac
+done
+rm -rf "$tmpd"
+}
+_dnsbl_classify(){
+local dig_out="$1" dig_rc="$2" zone="$3" is_sh="${4:-0}"
+if [ "$dig_rc" -ne 0 ]||[ -z "$dig_out" ];then
+printf 'Skip|%s\n' "$zone"
+return 0
+fi
+local status ans
+status=$(awk '/status:/{for(i=1;i<=NF;i++) if($i=="status:"){gsub(/,/,"",$(i+1)); print $(i+1); exit}}' <<<"$dig_out")
+case "$status" in
+NXDOMAIN)
+printf 'Clean|%s\n' "$zone"
+;;
+NOERROR)
+ans=$(awk 'toupper($4)=="A"{print $5}' <<<"$dig_out")
+if [ -z "$ans" ];then
+printf 'Skip|%s\n' "$zone"
+elif grep -qE '^127\.255\.255\.' <<<"$ans";then
+printf 'Skip|%s\n' "$zone"
+elif ! grep -qE '^127\.' <<<"$ans";then
+printf 'Skip|%s\n' "$zone"
+elif [ "$zone" != "bl.0spam.org" ]&&grep -qE '^127\.0\.0\.1$' <<<"$ans"&&! grep -qvE '^127\.0\.0\.1$' <<<"$ans";then
+printf 'Skip|%s\n' "$zone"
+elif [ "$is_sh" = "1" ];then
+local tags="" bl=0
+grep -qE '^127\.0\.0\.2$' <<<"$ans"&&{ tags="${tags:+${tags}/}SBL"; bl=1; }
+grep -qE '^127\.0\.0\.3$' <<<"$ans"&&{ tags="${tags:+${tags}/}CSS"; bl=1; }
+grep -qE '^127\.0\.0\.[4-7]$' <<<"$ans"&&{ tags="${tags:+${tags}/}XBL"; bl=1; }
+grep -qE '^127\.0\.0\.9$' <<<"$ans"&&{ tags="${tags:+${tags}/}DROP"; bl=1; }
+grep -qE '^127\.0\.0\.(10|11)$' <<<"$ans"&&tags="${tags:+${tags}/}PBL"
+local lbl="$zone"
+[ -n "$tags" ]&&lbl="${zone}(${tags})"
+if [ "$bl" -eq 1 ];then
+printf 'Blacklisted|%s\n' "$lbl"
+else
+printf 'Marked|%s\n' "$lbl"
+fi
+elif [ "$zone" = "bl.0spam.org" ];then
+if grep -qE '^127\.0\.0\.([1-9]|1[0-9])$' <<<"$ans";then
+printf 'Blacklisted|%s\n' "$zone"
+else
+printf 'Marked|%s\n' "$zone"
+fi
+elif grep -qE '^127\.0\.0\.([2-7]|38|43)$' <<<"$ans";then
+printf 'Blacklisted|%s\n' "$zone"
+else
+printf 'Marked|%s\n' "$zone"
+fi
+;;
+*)
+printf 'Skip|%s\n' "$zone"
+;;
+esac
+}
+_dnsbl_check_one(){
+local rev="$1" zone="$2"
+local out rc
+out=$(dig +noall +comments +answer +time=2 +tries=2 "${rev}.${zone}" A 2>/dev/null)
+rc=$?
+_dnsbl_classify "$out" "$rc" "$zone" 0
+}
+_dnsbl_check_spamhaus(){
+local rev="$1" zone="zen.spamhaus.org"
+local ns out rc res
+ns=$(dig +short +time=2 +tries=1 NS "$zone" 2>/dev/null|awk '/^[A-Za-z0-9.-]+\.?$/{sub(/\.$/,""); print; exit}')
+[ -z "$ns" ]&&ns="a.gns.spamhaus.org"
+out=$(dig -4 +noall +comments +answer +time=2 +tries=2 "@${ns}" "${rev}.${zone}" A 2>/dev/null)
+rc=$?
+res=$(_dnsbl_classify "$out" "$rc" "$zone" 1)
+if [[ "$res" == Skip* ]];then
+out=$(dig +noall +comments +answer +time=2 +tries=2 "@${ns}" "${rev}.${zone}" A 2>/dev/null)
+rc=$?
+res=$(_dnsbl_classify "$out" "$rc" "$zone" 1)
+fi
+if [[ "$res" == Skip* ]];then
+out=$(dig +noall +comments +answer +time=2 +tries=2 "${rev}.${zone}" A 2>/dev/null)
+rc=$?
+res=$(_dnsbl_classify "$out" "$rc" "$zone" 1)
+if [[ "$res" == Clean* ]];then
+local probe
+probe=$(dig +short +time=2 +tries=1 "2.0.0.127.${zone}" A 2>/dev/null)
+grep -qE '^127\.0\.0\.' <<<"$probe"||res="Skip|${zone}"
+fi
+fi
+printf '%s\n' "$res"
 }
 check_dnsbl_parallel(){
-ip_to_check=$1
-parallel_jobs=$2
+local ip_to_check="$1"
 smail[t]=0
 smail[c]=0
 smail[m]=0
 smail[b]=0
-reversed_ip=$(echo "$ip_to_check"|awk -F. '{print $4"."$3"."$2"."$1}')
-local total=0
-local clean=0
-local blacklisted=0
-local other=0
-curl $CurlARG -sL "${rawgithub}main/ref/dnsbl.list"|sort -u|xargs -P "$parallel_jobs" -I {} bash -c "result=\$(dig +short \"$reversed_ip.{}\" A); if [[ -z \"\$result\" ]]; then echo 'Clean'; elif [[ \"\$result\" =~ ^127\.255\.255\. ]]; then echo 'Clean'; elif [[ \"\$result\" == '127.0.0.2' ]]; then echo 'Blacklisted'; else echo 'Other'; fi"|{
-while IFS= read -r line;do
-((total++))
-case "$line" in
-"Clean")((clean++));;
-"Blacklisted")((blacklisted++));;
-*)((other++))
+smail[bl_hits]=""
+smail[mk_hits]=""
+if [[ ! "$ip_to_check" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]];then
+return 0
+fi
+local rev="${BASH_REMATCH[4]}.${BASH_REMATCH[3]}.${BASH_REMATCH[2]}.${BASH_REMATCH[1]}"
+local -a rbl_zones=(
+  "b.barracudacentral.org"
+  "bl.spamcop.net"
+  "dnsbl-1.uceprotect.net"
+  "dnsbl-2.uceprotect.net"
+  "dnsbl-3.uceprotect.net"
+  "psbl.surriel.com"
+  "z.mailspike.net"
+  "dnsbl.dronebl.org"
+  "truncate.gbudb.net"
+  "all.s5h.net"
+  "bl.0spam.org"
+  "bl.blocklist.de"
+  "bl.nordspam.com"
+  "spam.dnsbl.anonmails.de"
+  "ips.backscatterer.org"
+  "bl.suomispam.net"
+  "spamsources.fabel.dk"
+  "rbl.interserver.net"
+  "rbl.blockedservers.com"
+  "torexit.dan.me.uk"
+  "singular.ttk.pte.hu"
+  "dnsbl.justspam.org"
+  "spam.spamrats.com"
+  "dyna.spamrats.com"
+  "noptr.spamrats.com"
+  "auth.spamrats.com"
+  "dnsbl.kempt.net"
+  "bl.scientificspam.net"
+  "korea.services.net"
+  "bl.spameatingmonkey.net"
+  "backscatter.spameatingmonkey.net"
+  "dnsbl.zapbl.net"
+  "bsb.spamlookup.net"
+  "dnsblchile.org"
+  "mail-abuse.blacklist.jippg.org"
+  "rbl.abuse.ro"
+  "rbl.schulte.org"
+  "spam.pedantic.org"
+  "spambot.bls.digibase.ca"
+)
+_init_work_root || return 0
+local tmpd
+tmpd=$(mktemp -d "${_WORK_ROOT}/XXXXXX" 2>/dev/null) || return 0
+_dnsbl_check_spamhaus "$rev" >"$tmpd/00_spamhaus.out" &
+local idx=1 z zf
+for z in "${rbl_zones[@]}";do
+printf -v zf '%02d.out' "$idx"
+_dnsbl_check_one "$rev" "$z" >"$tmpd/$zf" &
+((idx++))
+done
+wait
+local total=0 clean=0 marked=0 blacklisted=0
+local -a bl_list=() mk_list=()
+local f cls lbl
+for f in "$tmpd"/*.out;do
+[ -s "$f" ]||continue
+IFS='|' read -r cls lbl <"$f"
+case "$cls" in
+Clean)((total++)); ((clean++)) ;;
+Blacklisted)((total++)); ((blacklisted++)); bl_list+=("$lbl") ;;
+Marked)((total++)); ((marked++)); mk_list+=("$lbl") ;;
+*)continue ;;
 esac
 done
+rm -rf "$tmpd"
 smail[t]="$total"
 smail[c]="$clean"
-smail[m]="$other"
+smail[m]="$marked"
 smail[b]="$blacklisted"
-echo "${smail[t]} ${smail[c]} ${smail[m]} ${smail[b]}"
-}
+local IFS=','
+smail[bl_hits]="${bl_list[*]}"
+smail[mk_hits]="${mk_list[*]}"
 }
 check_dnsbl(){
 local temp_info="$Font_Cyan$Font_B${sinfo[dnsbl]} $Font_Suffix"
@@ -2198,11 +2994,7 @@ local temp_info="$Font_Cyan$Font_B${sinfo[dnsbl]} $Font_Suffix"
 show_progress_bar "$temp_info" $((40-1-${sinfo[ldnsbl]}))&
 bar_pid="$!"&&disown "$bar_pid"
 trap "kill_progress_bar" RETURN
-local num_array=($(check_dnsbl_parallel "$IP" 50))
-smail[t]=${num_array[0]:-0}
-smail[c]=${num_array[1]:-0}
-smail[m]=${num_array[2]:-0}
-smail[b]=${num_array[3]:-0}
+check_dnsbl_parallel "$IP"
 smail[sdnsbl]="$Font_Cyan${smail[dnsbl]}  ${smail[available]}${smail[t]}   ${smail[clean]}${smail[c]}   ${smail[marked]}${smail[m]}   ${smail[blacklisted]}${smail[b]}$Font_Suffix"
 }
 show_head(){
@@ -2241,6 +3033,7 @@ echo -ne "\r$Font_Cyan${sbasic[org]}$Font_Green${maxmind[org]}$Font_Suffix\n"
 else
 echo -ne "\r$Font_Cyan${sbasic[asn]}${sbasic[noasn]}$Font_Suffix\n"
 fi
+_show_provenance
 if [[ ${maxmind[dms]} != "null" && ${maxmind[map]} != "null" ]];then
 echo -ne "\r$Font_Cyan${sbasic[location]}$Font_Green${maxmind[dms]}$Font_Suffix\n"
 echo -ne "\r$Font_Cyan${sbasic[map]}$Font_U$Font_Green${maxmind[map]}$Font_Suffix\n"
@@ -2292,6 +3085,7 @@ echo -ne "\r$Font_Cyan${sbasic[org]}$Font_Green${ipinfo[org]}$Font_Suffix\n"
 else
 echo -ne "\r$Font_Cyan${sbasic[asn]}${sbasic[noasn]}$Font_Suffix\n"
 fi
+_show_provenance
 if [[ ${ipinfo[dms]} != "null" && ${ipinfo[map]} != "null" ]];then
 echo -ne "\r$Font_Cyan${sbasic[location]}$Font_Green${ipinfo[dms]}$Font_Suffix\n"
 echo -ne "\r$Font_Cyan${sbasic[map]}$Font_U$Font_Green${ipinfo[map]}$Font_Suffix\n"
@@ -2336,16 +3130,18 @@ fi
 fi
 }
 show_type(){
+local _e="     ${Font_Gray}-${Font_Suffix}      "
 echo -ne "\r${stype[title]}\n"
 echo -ne "\r$Font_Cyan${stype[db]}$Font_I   IPinfo    ipregistry    ipapi    IP2Location   AbuseIPDB $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${stype[usetype]}$Font_Suffix${ipinfo[susetype]}${ipregistry[susetype]}${ipapi[susetype]}${ip2location[susetype]}${abuseipdb[susetype]}\n"
-echo -ne "\r$Font_Cyan${stype[comtype]}$Font_Suffix${ipinfo[scomtype]}${ipregistry[scomtype]}${ipapi[scomtype]}${ip2location[scomtype]}\n"
+echo -ne "\r$Font_Cyan${stype[usetype]}$Font_Suffix${ipinfo[susetype]:-$_e}${ipregistry[susetype]:-$_e}${ipapi[susetype]:-$_e}${ip2location[susetype]:-$_e}${abuseipdb[susetype]:-$_e}\n"
+echo -ne "\r$Font_Cyan${stype[comtype]}$Font_Suffix${ipinfo[scomtype]:-$_e}${ipregistry[scomtype]:-$_e}${ipapi[scomtype]:-$_e}${ip2location[scomtype]:-$_e}\n"
 }
 show_type_lite(){
+local _e="     ${Font_Gray}-${Font_Suffix}      "
 echo -ne "\r${stype[title]}\n"
 echo -ne "\r$Font_Cyan${stype[db]}$Font_I   IPinfo    ipregistry    ipapi $Font_Suffix\n"
-echo -ne "\r$Font_Cyan${stype[usetype]}$Font_Suffix${ipinfo[susetype]}${ipregistry[susetype]}${ipapi[susetype]}\n"
-echo -ne "\r$Font_Cyan${stype[comtype]}$Font_Suffix${ipinfo[scomtype]}${ipregistry[scomtype]}${ipapi[scomtype]}\n"
+echo -ne "\r$Font_Cyan${stype[usetype]}$Font_Suffix${ipinfo[susetype]:-$_e}${ipregistry[susetype]:-$_e}${ipapi[susetype]:-$_e}\n"
+echo -ne "\r$Font_Cyan${stype[comtype]}$Font_Suffix${ipinfo[scomtype]:-$_e}${ipregistry[scomtype]:-$_e}${ipapi[scomtype]:-$_e}\n"
 }
 sscore_text(){
 local text="$1"
@@ -2377,154 +3173,126 @@ sscore[text4]="${tmp1:49-p6}"
 show_score(){
 echo -ne "\r${sscore[title]}\n"
 echo -ne "\r${sscore[range]}\n"
-if [[ -n ${ip2location[score]} && $mode_lite -eq 0 ]];then
+if [[ "${ip2location[score]}" =~ ^[0-9]+$ && $mode_lite -eq 0 ]];then
 sscore_text "${ip2location[score]}" ${ip2location[score]} 33 66 99 13
 echo -ne "\r${Font_Cyan}IP2Location${sscore[colon]}$Font_White$Font_B${sscore[text1]}$Back_Green${sscore[text2]}$Back_Yellow${sscore[text3]}$Back_Red${sscore[text4]}$Font_Suffix${ip2location[risk]}\n"
 fi
-if [[ -n ${scamalytics[score]} ]];then
+if [[ "${scamalytics[score]}" =~ ^[0-9]+$ ]];then
 sscore_text "${scamalytics[score]}" ${scamalytics[score]} 20 60 100 13
 echo -ne "\r${Font_Cyan}Scamalytics${sscore[colon]}$Font_White$Font_B${sscore[text1]}$Back_Green${sscore[text2]}$Back_Yellow${sscore[text3]}$Back_Red${sscore[text4]}$Font_Suffix${scamalytics[risk]}\n"
 fi
-if [[ -n ${ipapi[score]} ]];then
+if [[ -n ${ipapi[score]} && "${ipapi[scorenum]}" =~ ^[0-9]+(\.[0-9]+)?$ ]];then
 local tmp_score=$(echo "${ipapi[scorenum]} * 10000 / 1"|bc)
+if [[ "$tmp_score" =~ ^[0-9]+$ ]];then
 sscore_text "${ipapi[score]}" $tmp_score 85 300 10000 7
 echo -ne "\r${Font_Cyan}ipapi${sscore[colon]}$Font_White$Font_B${sscore[text1]}$Back_Green${sscore[text2]}$Back_Yellow${sscore[text3]}$Back_Red${sscore[text4]}$Font_Suffix${ipapi[risk]}\n"
 fi
-if [[ $mode_lite -eq 0 ]];then
-sscore_text "${abuseipdb[score]}" ${abuseipdb[score]} 25 25 100 11
-[[ -n ${abuseipdb[score]} ]]&&echo -ne "\r${Font_Cyan}AbuseIPDB${sscore[colon]}$Font_White$Font_B${sscore[text1]}$Back_Green${sscore[text2]}$Back_Yellow${sscore[text3]}$Back_Red${sscore[text4]}$Font_Suffix${abuseipdb[risk]}\n"
 fi
-sscore_text " " ${dbip[score]} 33 66 100 7
-[[ -n ${dbip[risk]} ]]&&echo -ne "\r${Font_Cyan}DB-IP${sscore[colon]}$Font_White$Font_B${sscore[text1]}$Back_Green${sscore[text2]}$Back_Yellow${sscore[text3]}$Back_Red${sscore[text4]}$Font_Suffix${dbip[risk]}\n"
+if [[ "${abuseipdb[score]}" =~ ^[0-9]+$ && $mode_lite -eq 0 ]];then
+sscore_text "${abuseipdb[score]}" ${abuseipdb[score]} 25 25 100 11
+echo -ne "\r${Font_Cyan}AbuseIPDB${sscore[colon]}$Font_White$Font_B${sscore[text1]}$Back_Green${sscore[text2]}$Back_Yellow${sscore[text3]}$Back_Red${sscore[text4]}$Font_Suffix${abuseipdb[risk]}\n"
+fi
+if [[ -n ${proxycheck[risk]} && "${proxycheck[score]}" =~ ^[0-9]+$ ]];then
+sscore_text "${proxycheck[score]}" ${proxycheck[score]} 33 66 100 12
+echo -ne "\r${Font_Cyan}ProxyCheck${sscore[colon]}$Font_White$Font_B${sscore[text1]}$Back_Green${sscore[text2]}$Back_Yellow${sscore[text3]}$Back_Red${sscore[text4]}$Font_Suffix${proxycheck[risk]}\n"
+fi
 }
 format_factor(){
-local tmp_txt="  "
-if [[ $1 == "true" ]];then
+local -a gaps
+local limit
+if [ "${mode_lite:-0}" -ne 0 ];then
+limit=3
+gaps=("   " "        " "      ")
+else
+limit=7
+gaps=(" " "     " "      " "     " "     " "      " "     ")
+fi
+local -a vals=("$@")
+local -A cc_cnt=()
+local i v up maj_cc="" top_c=0 sec_c=0
+for ((i=0; i<limit && i<${#vals[@]}; i++));do
+v="${vals[$i]}"
+if [[ "$v" =~ ^[A-Za-z]{2}$ ]];then
+up="${v^^}"
+cc_cnt[$up]=$(( ${cc_cnt[$up]:-0} + 1 ))
+fi
+done
+for up in "${!cc_cnt[@]}";do
+if [ "${cc_cnt[$up]}" -gt "$top_c" ];then
+sec_c=$top_c
+top_c=${cc_cnt[$up]}
+maj_cc="$up"
+elif [ "${cc_cnt[$up]}" -gt "$sec_c" ];then
+sec_c=${cc_cnt[$up]}
+fi
+done
+if [ "$top_c" -lt 2 ]||[ "$top_c" -le "$sec_c" ];then
+maj_cc=""
+fi
+local tmp_txt=""
+for ((i=0; i<limit; i++));do
+tmp_txt+="${gaps[$i]}"
+v="${vals[$i]}"
+if [[ "$v" == "true" ]];then
 tmp_txt+="${sfactor[yes]}"
-elif [[ $1 == "false" ]];then
+elif [[ "$v" == "false" ]];then
 tmp_txt+="${sfactor[no]}"
-elif [ ${#1} -eq 2 ];then
-tmp_txt+="$Font_Green[$1]$Font_Suffix"
+elif [[ "$v" =~ ^[A-Za-z]{2}$ ]];then
+up="${v^^}"
+if [ -n "$maj_cc" ]&&[ "$up" != "$maj_cc" ];then
+tmp_txt+="${Font_Yellow}[${up}]${Font_Suffix}"
+else
+tmp_txt+="${Font_Green}[${up}]${Font_Suffix}"
+fi
 else
 tmp_txt+="${sfactor[na]}"
 fi
-tmp_txt+="    "
-if [[ $2 == "true" ]];then
-tmp_txt+="${sfactor[yes]}"
-elif [[ $2 == "false" ]];then
-tmp_txt+="${sfactor[no]}"
-elif [ ${#2} -eq 2 ];then
-tmp_txt+="$Font_Green[$2]$Font_Suffix"
-else
-tmp_txt+="${sfactor[na]}"
-fi
-tmp_txt+="    "
-if [[ $3 == "true" ]];then
-tmp_txt+="${sfactor[yes]}"
-elif [[ $3 == "false" ]];then
-tmp_txt+="${sfactor[no]}"
-elif [ ${#3} -eq 2 ];then
-tmp_txt+="$Font_Green[$3]$Font_Suffix"
-else
-tmp_txt+="${sfactor[na]}"
-fi
-tmp_txt+="    "
-if [[ $4 == "true" ]];then
-tmp_txt+="${sfactor[yes]}"
-elif [[ $4 == "false" ]];then
-tmp_txt+="${sfactor[no]}"
-elif [ ${#4} -eq 2 ];then
-tmp_txt+="$Font_Green[$4]$Font_Suffix"
-else
-tmp_txt+="${sfactor[na]}"
-fi
-if [[ $mode_lite -eq 0 ]];then
-tmp_txt+="    "
-if [[ $5 == "true" ]];then
-tmp_txt+="${sfactor[yes]}"
-elif [[ $5 == "false" ]];then
-tmp_txt+="${sfactor[no]}"
-elif [ ${#5} -eq 2 ];then
-tmp_txt+="$Font_Green[$5]$Font_Suffix"
-else
-tmp_txt+="${sfactor[na]}"
-fi
-tmp_txt+="    "
-if [[ $6 == "true" ]];then
-tmp_txt+="${sfactor[yes]}"
-elif [[ $6 == "false" ]];then
-tmp_txt+="${sfactor[no]}"
-elif [ ${#6} -eq 2 ];then
-tmp_txt+="$Font_Green[$6]$Font_Suffix"
-else
-tmp_txt+="${sfactor[na]}"
-fi
-tmp_txt+="    "
-if [[ $7 == "true" ]];then
-tmp_txt+="${sfactor[yes]}"
-elif [[ $7 == "false" ]];then
-tmp_txt+="${sfactor[no]}"
-elif [ ${#7} -eq 2 ];then
-tmp_txt+="$Font_Green[$7]$Font_Suffix"
-else
-tmp_txt+="${sfactor[na]}"
-fi
-tmp_txt+="    "
-if [[ $8 == "true" ]];then
-tmp_txt+="${sfactor[yes]}"
-elif [[ $8 == "false" ]];then
-tmp_txt+="${sfactor[no]}"
-elif [ ${#8} -eq 2 ];then
-tmp_txt+="$Font_Green[$8]$Font_Suffix"
-else
-tmp_txt+="${sfactor[na]}"
-fi
-fi
+done
 echo "$tmp_txt"
 }
 show_factor(){
 local tmp_factor=""
 echo -ne "\r${sfactor[title]}\n"
-echo -ne "\r$Font_Cyan${sfactor[factor]}${Font_I}IP2Location ipapi ipregistry DBIP Scamalytics ipdata IPinfo IPWHOIS$Font_Suffix\n"
-tmp_factor=$(format_factor "${ip2location[countrycode]}" "${ipapi[countrycode]}" "${ipregistry[countrycode]}" "${dbip[countrycode]}" "${scamalytics[countrycode]}" "${ipdata[countrycode]}" "${ipinfo[countrycode]}" "${ipwhois[countrycode]}")
+echo -ne "\r$Font_Cyan${sfactor[factor]}${Font_I}IP2Location  ipapi  ipregistry ipdata Scamalytics IPinfo ProxyCheck$Font_Suffix\n"
+tmp_factor=$(format_factor "${ip2location[countrycode]}" "${ipapi[countrycode]}" "${ipregistry[countrycode]}" "${ipdata[countrycode]}" "${scamalytics[countrycode]}" "${ipinfo[countrycode]}" "${proxycheck[countrycode]}")
 echo -ne "\r$Font_Cyan${sfactor[countrycode]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${ip2location[proxy]}" "${ipapi[proxy]}" "${ipregistry[proxy]}" "${dbip[proxy]}" "${scamalytics[proxy]}" "${ipdata[proxy]}" "${ipinfo[proxy]}" "${ipwhois[proxy]}")
+tmp_factor=$(format_factor "${ip2location[proxy]}" "${ipapi[proxy]}" "${ipregistry[proxy]}" "${ipdata[proxy]}" "${scamalytics[proxy]}" "${ipinfo[proxy]}" "${proxycheck[proxy]}")
 echo -ne "\r$Font_Cyan${sfactor[proxy]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${ip2location[tor]}" "${ipapi[tor]}" "${ipregistry[tor]}" "${dbip[tor]}" "${scamalytics[tor]}" "${ipdata[tor]}" "${ipinfo[tor]}" "${ipwhois[tor]}")
+tmp_factor=$(format_factor "${ip2location[tor]}" "${ipapi[tor]}" "${ipregistry[tor]}" "${ipdata[tor]}" "${scamalytics[tor]}" "${ipinfo[tor]}" "${proxycheck[tor]}")
 echo -ne "\r$Font_Cyan${sfactor[tor]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${ip2location[vpn]}" "${ipapi[vpn]}" "${ipregistry[vpn]}" "${dbip[vpn]}" "${scamalytics[vpn]}" "${ipdata[vpn]}" "${ipinfo[vpn]}" "${ipwhois[vpn]}")
+tmp_factor=$(format_factor "${ip2location[vpn]}" "${ipapi[vpn]}" "${ipregistry[vpn]}" "${ipdata[vpn]}" "${scamalytics[vpn]}" "${ipinfo[vpn]}" "${proxycheck[vpn]}")
 echo -ne "\r$Font_Cyan${sfactor[vpn]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${ip2location[server]}" "${ipapi[server]}" "${ipregistry[server]}" "${dbip[server]}" "${scamalytics[server]}" "${ipdata[server]}" "${ipinfo[server]}" "${ipwhois[server]}")
+tmp_factor=$(format_factor "${ip2location[server]}" "${ipapi[server]}" "${ipregistry[server]}" "${ipdata[server]}" "${scamalytics[server]}" "${ipinfo[server]}" "${proxycheck[server]}")
 echo -ne "\r$Font_Cyan${sfactor[server]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${ip2location[abuser]}" "${ipapi[abuser]}" "${ipregistry[abuser]}" "${dbip[abuser]}" "${scamalytics[abuser]}" "${ipdata[abuser]}" "${ipinfo[abuser]}" "${ipwhois[abuser]}")
+tmp_factor=$(format_factor "${ip2location[abuser]}" "${ipapi[abuser]}" "${ipregistry[abuser]}" "${ipdata[abuser]}" "${scamalytics[abuser]}" "${ipinfo[abuser]}" "${proxycheck[abuser]}")
 echo -ne "\r$Font_Cyan${sfactor[abuser]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${ip2location[robot]}" "${ipapi[robot]}" "${ipregistry[robot]}" "${dbip[robot]}" "${scamalytics[robot]}" "${ipdata[robot]}" "${ipinfo[robot]}" "${ipwhois[robot]}")
+tmp_factor=$(format_factor "${ip2location[robot]}" "${ipapi[robot]}" "${ipregistry[robot]}" "${ipdata[robot]}" "${scamalytics[robot]}" "${ipinfo[robot]}" "${proxycheck[robot]}")
 echo -ne "\r$Font_Cyan${sfactor[robot]}$Font_Suffix$tmp_factor\n"
 }
 show_factor_lite(){
 local tmp_factor=""
 echo -ne "\r${sfactor[title]}\n"
-echo -ne "\r$Font_Cyan${sfactor[factor]}$Font_I    DB-IP ipregistry IPinfo IPWHOIS$Font_Suffix\n"
-tmp_factor=$(format_factor "${dbip[countrycode]}" "${ipregistry[countrycode]}" "${ipinfo[countrycode]}" "${ipwhois[countrycode]}")
+echo -ne "\r$Font_Cyan${sfactor[factor]}$Font_I   ProxyCheck  ipregistry  IPinfo$Font_Suffix\n"
+tmp_factor=$(format_factor "${proxycheck[countrycode]}" "${ipregistry[countrycode]}" "${ipinfo[countrycode]}")
 echo -ne "\r$Font_Cyan${sfactor[countrycode]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${dbip[proxy]}" "${ipregistry[proxy]}" "${ipinfo[proxy]}" "${ipwhois[proxy]}")
+tmp_factor=$(format_factor "${proxycheck[proxy]}" "${ipregistry[proxy]}" "${ipinfo[proxy]}")
 echo -ne "\r$Font_Cyan${sfactor[proxy]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${dbip[tor]}" "${ipregistry[tor]}" "${ipinfo[tor]}" "${ipwhois[tor]}")
+tmp_factor=$(format_factor "${proxycheck[tor]}" "${ipregistry[tor]}" "${ipinfo[tor]}")
 echo -ne "\r$Font_Cyan${sfactor[tor]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${dbip[vpn]}" "${ipregistry[vpn]}" "${ipinfo[vpn]}" "${ipwhois[vpn]}")
+tmp_factor=$(format_factor "${proxycheck[vpn]}" "${ipregistry[vpn]}" "${ipinfo[vpn]}")
 echo -ne "\r$Font_Cyan${sfactor[vpn]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${dbip[server]}" "${ipregistry[server]}" "${ipinfo[server]}" "${ipwhois[server]}")
+tmp_factor=$(format_factor "${proxycheck[server]}" "${ipregistry[server]}" "${ipinfo[server]}")
 echo -ne "\r$Font_Cyan${sfactor[server]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${dbip[abuser]}" "${ipregistry[abuser]}" "${ipinfo[abuser]}" "${ipwhois[abuser]}")
+tmp_factor=$(format_factor "${proxycheck[abuser]}" "${ipregistry[abuser]}" "${ipinfo[abuser]}")
 echo -ne "\r$Font_Cyan${sfactor[abuser]}$Font_Suffix$tmp_factor\n"
-tmp_factor=$(format_factor "${dbip[robot]}" "${ipregistry[robot]}" "${ipinfo[robot]}" "${ipwhois[robot]}")
+tmp_factor=$(format_factor "${proxycheck[robot]}" "${ipregistry[robot]}" "${ipinfo[robot]}")
 echo -ne "\r$Font_Cyan${sfactor[robot]}$Font_Suffix$tmp_factor\n"
 }
 _fmt_media_stat(){
 local raw="$1"
 local plain
 plain=$(clean_ansi "$raw")
-if [ "$YY" = "en" ];then
+if [ "$YY" != "cn" ];then
 case "$plain" in
 "Yes")printf '%b' "  ${Back_Green}${Font_White} Yes ${Font_Suffix}  " ;;
 "IDC")printf '%b' "  ${Back_Yellow}${Font_White} IDC ${Font_Suffix}  " ;;
@@ -2563,7 +3331,7 @@ local raw="$1" stat_raw="$2"
 local plain stat_plain slot len pad left right color
 plain=$(clean_ansi "$raw")
 stat_plain=$(clean_ansi "$stat_raw")
-if [ "$YY" = "en" ];then slot=7;else slot=8;fi
+if [ "$YY" != "cn" ];then slot=7;else slot=8;fi
 if [ -z "$plain" ];then
 printf '%*s' "$slot" ""
 return
@@ -2578,7 +3346,7 @@ fi
 len=${#plain}
 fi
 pad=$((slot-len))
-if [ "$YY" = "en" ];then
+if [ "$YY" != "cn" ];then
 left=$((pad/2))
 else
 left=$(((pad+1)/2))
@@ -2600,7 +3368,7 @@ _fmt_media_type(){
 local raw="$1"
 local plain
 plain=$(clean_ansi "$raw")
-if [ "$YY" = "en" ];then
+if [ "$YY" != "cn" ];then
 case "$plain" in
 "Native")printf '%b' "${Back_Green}${Font_White} Native ${Font_Suffix}" ;;
 "ViaDNS")printf '%b' "${Back_Yellow}${Font_White} ViaDNS ${Font_Suffix}" ;;
@@ -2617,7 +3385,7 @@ fi
 _fmt_media_row(){
 local lname="$1" lstat="$2" lreg="$3" ltype="$4"
 local rname="$5" rstat="$6" rreg="$7" rtype="$8"
-if [ "$YY" = "en" ];then
+if [ "$YY" != "cn" ];then
 echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix}$(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg" "$lstat") $(_fmt_media_type "$ltype")  ${Font_D}|${Font_Suffix}  ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix}$(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg" "$rstat") $(_fmt_media_type "$rtype")${Font_Suffix}\n"
 else
 echo -ne "\r${Font_Cyan}${Font_I}$(printf '%-8s' "$lname")${Font_Suffix} $(_fmt_media_stat "$lstat")$(_fmt_media_reg "$lreg" "$lstat")$(_fmt_media_type "$ltype")   ${Font_D}|${Font_Suffix}   ${Font_Cyan}${Font_I}$(printf '%-8s' "$rname")${Font_Suffix} $(_fmt_media_stat "$rstat")$(_fmt_media_reg "$rreg" "$rstat")$(_fmt_media_type "$rtype")${Font_Suffix}\n"
@@ -2633,23 +3401,76 @@ _fmt_media_row "AmazonPV" "${amazon[ustatus]}"  "${amazon[uregion]}"  "${amazon[
 }
 show_mail(){
 echo -ne "\r${smail[title]}\n"
-if [ ${smail[local]} -eq 1 ];then
+if [ "${smail[skipped]:-0}" -eq 1 ];then
+echo -ne "\r$Font_Cyan${smail[port]}$Font_Suffix${smail[skipped]}\n"
+return 0
+fi
+if [ "${smail[proxy_skip]:-0}" -eq 1 ];then
+echo -ne "\r$Font_Cyan${smail[port]}$Font_Suffix${smail[proxy_skip]}\n"
+elif [ "${smail[local]:-0}" -eq 1 ];then
 echo -ne "\r$Font_Cyan${smail[port]}$Font_Suffix${smail[yes]}\n"
-elif [ ${smail[local]} -eq 2 ];then
-echo -ne "\r$Font_Cyan${smail[port]}$Font_Suffix${smail[occupied]}\n"
 else
 echo -ne "\r$Font_Cyan${smail[port]}$Font_Suffix${smail[no]}\n"
 fi
-if [ ${smail[remote]} -eq 1 ];then
-echo -ne "\r$Font_Cyan${smail[provider]}$Font_Suffix"
-for service in "${services[@]}";do
-echo -ne "${smail[$service]}"
+if [ "${smail[proxy_skip]:-0}" -eq 0 ];then
+if [ "${smail[remote]:-0}" -eq 1 ];then
+local svc
+printf '\r%b%s%b' "$Font_Cyan" "${smail[provider]}" "$Font_Suffix"
+for svc in "${services[@]}";do
+printf '%b' "${smail[$svc]}"
 done
-echo ""
+printf '\n'
 else
 echo -ne "\r$Font_Cyan${smail[provider]}${smail[blocked]}$Font_Suffix\n"
 fi
-[[ $1 -eq 4 ]]&&echo -ne "\r${smail[sdnsbl]}\n"
+fi
+if [ "$1" -eq 4 ];then
+echo -ne "\r${smail[sdnsbl]}\n"
+if [ -n "${smail[bl_hits]:-}" ]||[ -n "${smail[mk_hits]:-}" ];then
+local lbl_w indent budget cur_w=0 shown=0 extra=0 tok tw col sep
+lbl_w=$(_utf8_width "${smail[hits]}")
+budget=$((72 - lbl_w))
+indent=$(printf '%*s' "$lbl_w" '')
+printf '\r%b%s%b' "$Font_Cyan" "${smail[hits]}" "$Font_Suffix"
+local -a bl_a=() mk_a=()
+[ -n "${smail[bl_hits]:-}" ]&&IFS=',' read -r -a bl_a <<<"${smail[bl_hits]}"
+[ -n "${smail[mk_hits]:-}" ]&&IFS=',' read -r -a mk_a <<<"${smail[mk_hits]}"
+for tok in "${bl_a[@]}";do
+[ -z "$tok" ]&&continue
+if [ "$shown" -ge 10 ];then ((extra++)); continue; fi
+tw=${#tok}; sep=0; [ "$cur_w" -gt 0 ]&&sep=1
+if [ $((cur_w + sep + tw)) -gt "$budget" ]&&[ "$cur_w" -gt 0 ];then
+printf '\n%s' "$indent"; cur_w=0; sep=0
+fi
+[ "$sep" -eq 1 ]&&printf ' '
+printf '%b%s%b' "$Font_Red" "$tok" "$Font_Suffix"
+cur_w=$((cur_w + sep + tw)); ((shown++))
+done
+for tok in "${mk_a[@]}";do
+[ -z "$tok" ]&&continue
+if [ "$shown" -ge 10 ];then ((extra++)); continue; fi
+tw=${#tok}; sep=0; [ "$cur_w" -gt 0 ]&&sep=1
+if [ $((cur_w + sep + tw)) -gt "$budget" ]&&[ "$cur_w" -gt 0 ];then
+printf '\n%s' "$indent"; cur_w=0; sep=0
+fi
+[ "$sep" -eq 1 ]&&printf ' '
+printf '%b%s%b' "$Font_Yellow" "$tok" "$Font_Suffix"
+cur_w=$((cur_w + sep + tw)); ((shown++))
+done
+if [ "$extra" -gt 0 ];then
+local more="+(${extra})"
+sep=0; [ "$cur_w" -gt 0 ]&&sep=1
+if [ $((cur_w + sep + ${#more})) -gt "$budget" ]&&[ "$cur_w" -gt 0 ];then
+printf '\n%s' "$indent"; sep=0
+fi
+[ "$sep" -eq 1 ]&&printf ' '
+printf '%b%s%b' "$Font_Gray" "$more" "$Font_Suffix"
+fi
+printf '\n'
+fi
+else
+echo -ne "\r$Font_Cyan${smail[dnsbl]}  ${smail[v4only]}\n"
+fi
 }
 show_tail(){
 echo -ne "\r$(printf '%72s'|tr ' ' '=')\n"
@@ -2657,19 +3478,15 @@ echo -ne "\r$Font_I${stail[stoday]}${stail[today]}${stail[stotal]}${stail[total]
 echo -e ""
 }
 get_opts(){
-while getopts "i:l:o:x:fhjnpyEM46" opt;do
+while getopts "i:l:o:x:fhjnpyEMS46" opt;do
 case $opt in
-4)if
-[[ IPV4check -ne 0 ]]
-then
+4)if [[ $IPV4check -ne 0 ]];then
 IPV6check=0
 else
 ERRORcode=4
 fi
 ;;
-6)if
-[[ IPV6check -ne 0 ]]
-then
+6)if [[ $IPV6check -ne 0 ]];then
 IPV4check=0
 else
 ERRORcode=6
@@ -2681,12 +3498,6 @@ h)show_help
 ;;
 i)iface="$OPTARG"
 useNIC=" --interface $iface"
-CurlARG+="$useNIC"
-get_ipv4
-get_ipv6
-is_valid_ipv4 $IPV4
-is_valid_ipv6 $IPV6
-[[ $IPV4work -eq 0 && $IPV6work -eq 0 ]]&&ERRORcode=7
 ;;
 j)mode_json=1
 ;;
@@ -2711,14 +3522,15 @@ break
 ;;
 p)mode_privacy=1
 ;;
+S)mode_skip_mail=1
+;;
 x)xproxy="$OPTARG"
+if [[ "${xproxy,,}" == socks5://* ]];then
+xproxy="socks5h://${xproxy:9}"
+elif [[ "${xproxy,,}" == socks4://* ]];then
+xproxy="socks4a://${xproxy:9}"
+fi
 usePROXY=" -x $xproxy"
-CurlARG+="$usePROXY"
-get_ipv4
-get_ipv6
-is_valid_ipv4 $IPV4
-is_valid_ipv6 $IPV6
-[[ $IPV4work -eq 0 && $IPV6work -eq 0 ]]&&ERRORcode=8
 ;;
 y)mode_yes=1
 ;;
@@ -2731,14 +3543,12 @@ esac
 done
 if [[ $mode_menu -eq 1 ]];then
 if [[ $YY == "cn" ]];then
-"$BASH" <(curl -sL https://Check.Place) -I
+echo "交互菜单 (-M) 在此独立 AGPL-3.0 分支中已禁用，请使用 -h 查看参数。"
 else
-"$BASH" <(curl -sL https://Check.Place) -EI
+echo "Interactive menu (-M) is disabled in this standalone AGPL-3.0 fork; use -h for options."
 fi
-exit 0
+exit 1
 fi
-[[ $IPV4check -eq 1 && $IPV6check -eq 0 && $IPV4work -eq 0 ]]&&ERRORcode=40
-[[ $IPV4check -eq 0 && $IPV6check -eq 1 && $IPV6work -eq 0 ]]&&ERRORcode=60
 CurlARG="$useNIC$usePROXY"
 }
 show_help(){
@@ -2749,7 +3559,7 @@ show_ad(){
 ADLines=0
 }
 read_ref(){
-Media_Cookie=$(curl $CurlARG -sL --retry 3 --max-time 10 "${rawgithub}main/ref/cookies.txt")
+Media_Cookie=""
 IATA_Database="${rawgithub}main/ref/iata-icao.csv"
 }
 clean_ansi(){
@@ -2786,28 +3596,28 @@ head_updates+=".Head |= . + { IP: \"${IP:-null}\" } | "
 else
 head_updates+=".Head |= . + { IP: \"${IPhide:-null}\" } | "
 fi
-head_updates+=".Head |= . + { Command: \"${shead[bash]:-null}\" } | "
-head_updates+=".Head |= . + { GitHub: \"${shead[git]:-null}\" } | "
-head_updates+=".Head |= . + { Time: \"${shead[time_raw]:-null}\" } | "
-head_updates+=".Head |= . + { Version: \"${script_version:-null}\" } | "
+head_updates+=".Head |= . + { Command: \"$(_jstr "${shead[bash]:-null}")\" } | "
+head_updates+=".Head |= . + { GitHub: \"$(_jstr "${shead[git]:-null}")\" } | "
+head_updates+=".Head |= . + { Time: \"$(_jstr "${shead[time_raw]:-null}")\" } | "
+head_updates+=".Head |= . + { Version: \"$(_jstr "${script_version:-null}")\" } | "
 if [ $mode_lite -eq 0 ];then
-basic_updates+=".Info |= . + { ASN: \"${maxmind[asn]:-null}\" } | "
-basic_updates+=".Info |= . + { Organization: \"${maxmind[org]:-null}\" } | "
-basic_updates+=".Info |= . + { Latitude: \"${maxmind[lat]:-null}\" } | "
-basic_updates+=".Info |= . + { Longitude: \"${maxmind[lon]:-null}\" } | "
-basic_updates+=".Info |= . + { DMS: \"${maxmind[dms]:-null}\" } | "
-basic_updates+=".Info |= . + { Map: \"${maxmind[map]:-null}\" } | "
-basic_updates+=".Info |= . + { TimeZone: \"${maxmind[timezone]:-null}\" } | "
-basic_updates+=".Info |= . * { City: { Name: \"${maxmind[city]:-null}\" } } | "
-basic_updates+=".Info |= . * { City: { PostalCode: \"${maxmind[post]:-null}\" } } | "
-basic_updates+=".Info |= . * { City: { SubCode: \"${maxmind[subcode]:-null}\" } } | "
-basic_updates+=".Info |= . * { City: { Subdivisions: \"${maxmind[sub]:-null}\" } } | "
-basic_updates+=".Info |= . * { Region: { Code: \"${maxmind[countrycode]:-null}\" } } | "
-basic_updates+=".Info |= . * { Region: { Name: \"${maxmind[country]:-null}\" } } | "
-basic_updates+=".Info |= . * { Continent: { Code: \"${maxmind[continentcode]:-null}\" } } | "
-basic_updates+=".Info |= . * { Continent: { Name: \"${maxmind[continent]:-null}\" } } | "
-basic_updates+=".Info |= . * { RegisteredRegion: { Code: \"${maxmind[regcountrycode]:-null}\" } } | "
-basic_updates+=".Info |= . * { RegisteredRegion: { Name: \"${maxmind[regcountry]:-null}\" } } | "
+basic_updates+=".Info |= . + { ASN: \"$(_jstr "${maxmind[asn]:-null}")\" } | "
+basic_updates+=".Info |= . + { Organization: \"$(_jstr "${maxmind[org]:-null}")\" } | "
+basic_updates+=".Info |= . + { Latitude: \"$(_jstr "${maxmind[lat]:-null}")\" } | "
+basic_updates+=".Info |= . + { Longitude: \"$(_jstr "${maxmind[lon]:-null}")\" } | "
+basic_updates+=".Info |= . + { DMS: \"$(_jstr "${maxmind[dms]:-null}")\" } | "
+basic_updates+=".Info |= . + { Map: \"$(_jstr "${maxmind[map]:-null}")\" } | "
+basic_updates+=".Info |= . + { TimeZone: \"$(_jstr "${maxmind[timezone]:-null}")\" } | "
+basic_updates+=".Info |= . * { City: { Name: \"$(_jstr "${maxmind[city]:-null}")\" } } | "
+basic_updates+=".Info |= . * { City: { PostalCode: \"$(_jstr "${maxmind[post]:-null}")\" } } | "
+basic_updates+=".Info |= . * { City: { SubCode: \"$(_jstr "${maxmind[subcode]:-null}")\" } } | "
+basic_updates+=".Info |= . * { City: { Subdivisions: \"$(_jstr "${maxmind[sub]:-null}")\" } } | "
+basic_updates+=".Info |= . * { Region: { Code: \"$(_jstr "${maxmind[countrycode]:-null}")\" } } | "
+basic_updates+=".Info |= . * { Region: { Name: \"$(_jstr "${maxmind[country]:-null}")\" } } | "
+basic_updates+=".Info |= . * { Continent: { Code: \"$(_jstr "${maxmind[continentcode]:-null}")\" } } | "
+basic_updates+=".Info |= . * { Continent: { Name: \"$(_jstr "${maxmind[continent]:-null}")\" } } | "
+basic_updates+=".Info |= . * { RegisteredRegion: { Code: \"$(_jstr "${maxmind[regcountrycode]:-null}")\" } } | "
+basic_updates+=".Info |= . * { RegisteredRegion: { Name: \"$(_jstr "${maxmind[regcountry]:-null}")\" } } | "
 if [[ -n ${maxmind[countrycode]} && ${maxmind[countrycode]} != "null" ]];then
 if [ "${maxmind[countrycode]}" == "${maxmind[regcountrycode]}" ];then
 basic_updates+=".Info |= . + { Type: \"$(clean_ansi "${sbasic[type0]:-null}")\" } | "
@@ -2818,23 +3628,23 @@ else
 basic_updates+='.Info |= . + { Type: "null" } | '
 fi
 else
-basic_updates+=".Info |= . + { ASN: \"${ipinfo[asn]:-null}\" } | "
-basic_updates+=".Info |= . + { Organization: \"${ipinfo[org]:-null}\" } | "
-basic_updates+=".Info |= . + { Latitude: \"${ipinfo[lat]:-null}\" } | "
-basic_updates+=".Info |= . + { Longitude: \"${ipinfo[lon]:-null}\" } | "
-basic_updates+=".Info |= . + { DMS: \"${ipinfo[dms]:-null}\" } | "
-basic_updates+=".Info |= . + { Map: \"${ipinfo[map]:-null}\" } | "
-basic_updates+=".Info |= . + { TimeZone: \"${ipinfo[timezone]:-null}\" } | "
-basic_updates+=".Info |= . * { City: { Name: \"${ipinfo[city]:-null}\" } } | "
-basic_updates+=".Info |= . * { City: { PostalCode: \"${ipinfo[post]:-null}\" } } | "
+basic_updates+=".Info |= . + { ASN: \"$(_jstr "${ipinfo[asn]:-null}")\" } | "
+basic_updates+=".Info |= . + { Organization: \"$(_jstr "${ipinfo[org]:-null}")\" } | "
+basic_updates+=".Info |= . + { Latitude: \"$(_jstr "${ipinfo[lat]:-null}")\" } | "
+basic_updates+=".Info |= . + { Longitude: \"$(_jstr "${ipinfo[lon]:-null}")\" } | "
+basic_updates+=".Info |= . + { DMS: \"$(_jstr "${ipinfo[dms]:-null}")\" } | "
+basic_updates+=".Info |= . + { Map: \"$(_jstr "${ipinfo[map]:-null}")\" } | "
+basic_updates+=".Info |= . + { TimeZone: \"$(_jstr "${ipinfo[timezone]:-null}")\" } | "
+basic_updates+=".Info |= . * { City: { Name: \"$(_jstr "${ipinfo[city]:-null}")\" } } | "
+basic_updates+=".Info |= . * { City: { PostalCode: \"$(_jstr "${ipinfo[post]:-null}")\" } } | "
 basic_updates+='.Info |= . * { City: { SubCode: "null" } } | '
 basic_updates+='.Info |= . * { City: { Subdivisions: "null" } } | '
-basic_updates+=".Info |= . * { Region: { Code: \"${ipinfo[countrycode]:-null}\" } } | "
-basic_updates+=".Info |= . * { Region: { Name: \"${ipinfo[country]:-null}\" } } | "
+basic_updates+=".Info |= . * { Region: { Code: \"$(_jstr "${ipinfo[countrycode]:-null}")\" } } | "
+basic_updates+=".Info |= . * { Region: { Name: \"$(_jstr "${ipinfo[country]:-null}")\" } } | "
 basic_updates+='.Info |= . * { Continent: { Code: "null" } } | '
-basic_updates+=".Info |= . * { Continent: { Name: \"${ipinfo[continent]:-null}\" } } | "
-basic_updates+=".Info |= . * { RegisteredRegion: { Code: \"${ipinfo[regcountrycode]:-null}\" } } | "
-basic_updates+=".Info |= . * { RegisteredRegion: { Name: \"${ipinfo[regcountry]:-null}\" } } | "
+basic_updates+=".Info |= . * { Continent: { Name: \"$(_jstr "${ipinfo[continent]:-null}")\" } } | "
+basic_updates+=".Info |= . * { RegisteredRegion: { Code: \"$(_jstr "${ipinfo[regcountrycode]:-null}")\" } } | "
+basic_updates+=".Info |= . * { RegisteredRegion: { Name: \"$(_jstr "${ipinfo[regcountry]:-null}")\" } } | "
 if [[ -n ${ipinfo[countrycode]} && ${ipinfo[countrycode]} != "null" ]];then
 if [ "${ipinfo[countrycode]}" == "${ipinfo[regcountrycode]}" ];then
 basic_updates+=".Info |= . + { Type: \"$(clean_ansi "${sbasic[type0]:-null}")\" } | "
@@ -2854,12 +3664,12 @@ type_updates+=".Type |= . * { Company: { IPinfo: \"$(clean_ansi "${ipinfo[scomty
 type_updates+=".Type |= . * { Company: { ipregistry: \"$(clean_ansi "${ipregistry[scomtype]:-null}")\" } } | "
 type_updates+=".Type |= . * { Company: { ipapi: \"$(clean_ansi "${ipapi[scomtype]:-null}")\" } } | "
 type_updates+=".Type |= . * { Company: { IP2LOCATION: \"$(clean_ansi "${ip2location[scomtype]:-null}")\" } } | "
-score_updates+=".Score |= . + { IP2LOCATION: \"${ip2location[score]:-null}\" } | "
-score_updates+=".Score |= . + { SCAMALYTICS: \"${scamalytics[score]:-null}\" } | "
-score_updates+=".Score |= . + { ipapi: \"${ipapi[score]:-null}\" } | "
-score_updates+=".Score |= . + { AbuseIPDB: \"${abuseipdb[score]:-null}\" } | "
-score_updates+=".Score |= . + { IPQS: \"${ipqs[ipqs]:-null}\" } | "
-score_updates+=".Score |= . + { DBIP: \"${dbip[score]:-null}\" } | "
+score_updates+=".Score |= . + { IP2LOCATION: \"$(_jstr "${ip2location[score]:-null}")\" } | "
+score_updates+=".Score |= . + { SCAMALYTICS: \"$(_jstr "${scamalytics[score]:-null}")\" } | "
+score_updates+=".Score |= . + { ipapi: \"$(_jstr "${ipapi[score]:-null}")\" } | "
+score_updates+=".Score |= . + { AbuseIPDB: \"$(_jstr "${abuseipdb[score]:-null}")\" } | "
+score_updates+=".Score |= . + { IPQS: \"$(_jstr "${ipqs[ipqs]:-null}")\" } | "
+score_updates+=".Score |= . + { ProxyCheck: \"$(_jstr "${proxycheck[score]:-null}")\" } | "
 factor_updates+=$(factor_bool "${ip2location[countrycode]}" "IP2LOCATION" "CountryCode")
 factor_updates+=$(factor_bool "${ipapi[countrycode]}" "ipapi" "CountryCode")
 factor_updates+=$(factor_bool "${ipregistry[countrycode]}" "ipregistry" "CountryCode")
@@ -2867,8 +3677,7 @@ factor_updates+=$(factor_bool "${ipqs[countrycode]}" "IPQS" "CountryCode")
 factor_updates+=$(factor_bool "${scamalytics[countrycode]}" "SCAMALYTICS" "CountryCode")
 factor_updates+=$(factor_bool "${ipdata[countrycode]}" "ipdata" "CountryCode")
 factor_updates+=$(factor_bool "${ipinfo[countrycode]}" "IPinfo" "CountryCode")
-factor_updates+=$(factor_bool "${ipwhois[countrycode]}" "IPWHOIS" "CountryCode")
-factor_updates+=$(factor_bool "${dbip[countrycode]}" "DBIP" "CountryCode")
+factor_updates+=$(factor_bool "${proxycheck[countrycode]}" "ProxyCheck" "CountryCode")
 factor_updates+=$(factor_bool "${ip2location[proxy]}" "IP2LOCATION" "Proxy")
 factor_updates+=$(factor_bool "${ipapi[proxy]}" "ipapi" "Proxy")
 factor_updates+=$(factor_bool "${ipregistry[proxy]}" "ipregistry" "Proxy")
@@ -2876,8 +3685,7 @@ factor_updates+=$(factor_bool "${ipqs[proxy]}" "IPQS" "Proxy")
 factor_updates+=$(factor_bool "${scamalytics[proxy]}" "SCAMALYTICS" "Proxy")
 factor_updates+=$(factor_bool "${ipdata[proxy]}" "ipdata" "Proxy")
 factor_updates+=$(factor_bool "${ipinfo[proxy]}" "IPinfo" "Proxy")
-factor_updates+=$(factor_bool "${ipwhois[proxy]}" "IPWHOIS" "Proxy")
-factor_updates+=$(factor_bool "${dbip[proxy]}" "DBIP" "Proxy")
+factor_updates+=$(factor_bool "${proxycheck[proxy]}" "ProxyCheck" "Proxy")
 factor_updates+=$(factor_bool "${ip2location[tor]}" "IP2LOCATION" "Tor")
 factor_updates+=$(factor_bool "${ipapi[tor]}" "ipapi" "Tor")
 factor_updates+=$(factor_bool "${ipregistry[tor]}" "ipregistry" "Tor")
@@ -2885,8 +3693,7 @@ factor_updates+=$(factor_bool "${ipqs[tor]}" "IPQS" "Tor")
 factor_updates+=$(factor_bool "${scamalytics[tor]}" "SCAMALYTICS" "Tor")
 factor_updates+=$(factor_bool "${ipdata[tor]}" "ipdata" "Tor")
 factor_updates+=$(factor_bool "${ipinfo[tor]}" "IPinfo" "Tor")
-factor_updates+=$(factor_bool "${ipwhois[tor]}" "IPWHOIS" "Tor")
-factor_updates+=$(factor_bool "${dbip[tor]}" "DBIP" "Tor")
+factor_updates+=$(factor_bool "${proxycheck[tor]}" "ProxyCheck" "Tor")
 factor_updates+=$(factor_bool "${ip2location[vpn]}" "IP2LOCATION" "VPN")
 factor_updates+=$(factor_bool "${ipapi[vpn]}" "ipapi" "VPN")
 factor_updates+=$(factor_bool "${ipregistry[vpn]}" "ipregistry" "VPN")
@@ -2894,8 +3701,7 @@ factor_updates+=$(factor_bool "${ipqs[vpn]}" "IPQS" "VPN")
 factor_updates+=$(factor_bool "${scamalytics[vpn]}" "SCAMALYTICS" "VPN")
 factor_updates+=$(factor_bool "${ipdata[vpn]}" "ipdata" "VPN")
 factor_updates+=$(factor_bool "${ipinfo[vpn]}" "IPinfo" "VPN")
-factor_updates+=$(factor_bool "${ipwhois[vpn]}" "IPWHOIS" "VPN")
-factor_updates+=$(factor_bool "${dbip[vpn]}" "DBIP" "VPN")
+factor_updates+=$(factor_bool "${proxycheck[vpn]}" "ProxyCheck" "VPN")
 factor_updates+=$(factor_bool "${ip2location[server]}" "IP2LOCATION" "Server")
 factor_updates+=$(factor_bool "${ipapi[server]}" "ipapi" "Server")
 factor_updates+=$(factor_bool "${ipregistry[server]}" "ipregistry" "Server")
@@ -2903,8 +3709,7 @@ factor_updates+=$(factor_bool "${ipqs[server]}" "IPQS" "Server")
 factor_updates+=$(factor_bool "${scamalytics[server]}" "SCAMALYTICS" "Server")
 factor_updates+=$(factor_bool "${ipdata[server]}" "ipdata" "Server")
 factor_updates+=$(factor_bool "${ipinfo[server]}" "IPinfo" "Server")
-factor_updates+=$(factor_bool "${ipwhois[server]}" "IPWHOIS" "Server")
-factor_updates+=$(factor_bool "${dbip[server]}" "DBIP" "Server")
+factor_updates+=$(factor_bool "${proxycheck[server]}" "ProxyCheck" "Server")
 factor_updates+=$(factor_bool "${ip2location[abuser]}" "IP2LOCATION" "Abuser")
 factor_updates+=$(factor_bool "${ipapi[abuser]}" "ipapi" "Abuser")
 factor_updates+=$(factor_bool "${ipregistry[abuser]}" "ipregistry" "Abuser")
@@ -2912,8 +3717,7 @@ factor_updates+=$(factor_bool "${ipqs[abuser]}" "IPQS" "Abuser")
 factor_updates+=$(factor_bool "${scamalytics[abuser]}" "SCAMALYTICS" "Abuser")
 factor_updates+=$(factor_bool "${ipdata[abuser]}" "ipdata" "Abuser")
 factor_updates+=$(factor_bool "${ipinfo[abuser]}" "IPinfo" "Abuser")
-factor_updates+=$(factor_bool "${ipwhois[abuser]}" "IPWHOIS" "Abuser")
-factor_updates+=$(factor_bool "${dbip[abuser]}" "DBIP" "Abuser")
+factor_updates+=$(factor_bool "${proxycheck[abuser]}" "ProxyCheck" "Abuser")
 factor_updates+=$(factor_bool "${ip2location[robot]}" "IP2LOCATION" "Robot")
 factor_updates+=$(factor_bool "${ipapi[robot]}" "ipapi" "Robot")
 factor_updates+=$(factor_bool "${ipregistry[robot]}" "ipregistry" "Robot")
@@ -2921,67 +3725,69 @@ factor_updates+=$(factor_bool "${ipqs[robot]}" "IPQS" "Robot")
 factor_updates+=$(factor_bool "${scamalytics[robot]}" "SCAMALYTICS" "Robot")
 factor_updates+=$(factor_bool "${ipdata[robot]}" "ipdata" "Robot")
 factor_updates+=$(factor_bool "${ipinfo[robot]}" "IPinfo" "Robot")
-factor_updates+=$(factor_bool "${ipwhois[robot]}" "IPWHOIS" "Robot")
-factor_updates+=$(factor_bool "${dbip[robot]}" "DBIP" "Robot")
-media_updates+=".Media |= . * { TikTok: { Status: \"$(clean_ansi "${tiktok[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { DisneyPlus: { Status: \"$(clean_ansi "${disney[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { Netflix: { Status: \"$(clean_ansi "${netflix[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { Youtube: { Status: \"$(clean_ansi "${youtube[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { AmazonPrimeVideo: { Status: \"$(clean_ansi "${amazon[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { Reddit: { Status: \"$(clean_ansi "${reddit[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { ChatGPT: { Status: \"$(clean_ansi "${chatgpt[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { InstagramAudio: { Status: \"$(clean_ansi "${instagram_audio[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { Meta: { Status: \"$(clean_ansi "${meta[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { Spotify: { Status: \"$(clean_ansi "${spotify[ustatus]:-null}")\" } } | "
-media_updates+=".Media |= . * { TikTok: { Region: \"$(clean_ansi "${tiktok[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { DisneyPlus: { Region: \"$(clean_ansi "${disney[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { Netflix: { Region: \"$(clean_ansi "${netflix[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { Youtube: { Region: \"$(clean_ansi "${youtube[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { AmazonPrimeVideo: { Region: \"$(clean_ansi "${amazon[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { Reddit: { Region: \"$(clean_ansi "${reddit[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { ChatGPT: { Region: \"$(clean_ansi "${chatgpt[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { InstagramAudio: { Region: \"$(clean_ansi "${instagram_audio[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { Meta: { Region: \"$(clean_ansi "${meta[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { Spotify: { Region: \"$(clean_ansi "${spotify[uregion]}"|tr -d '[]')\" } } | "
-media_updates+=".Media |= . * { TikTok: { Type: \"$(clean_ansi "${tiktok[utype]:-null}")\" } } | "
-media_updates+=".Media |= . * { DisneyPlus: { Type: \"$(clean_ansi "${disney[utype]:-null}")\" } } | "
-media_updates+=".Media |= . * { Netflix: { Type: \"$(clean_ansi "${netflix[utype]:-null}")\" } } | "
-media_updates+=".Media |= . * { Youtube: { Type: \"$(clean_ansi "${youtube[utype]:-null}")\" } } | "
-media_updates+=".Media |= . * { AmazonPrimeVideo: { Type: \"$(clean_ansi "${amazon[utype]:-null}")\" } } | "
-media_updates+=".Media |= . * { Reddit: { Type: \"$(clean_ansi "${reddit[utype]:-null}")\" } } | "
-media_updates+=".Media |= . * { ChatGPT: { Type: \"$(clean_ansi "${chatgpt[utype]:-null}")\" } } | "
-media_updates+=".Media |= . * { InstagramAudio: { Type: \"$(clean_ansi "${instagram_audio[utype]:-null}")\" } } | "
-media_updates+=".Media |= . * { Meta: { Type: \"$(clean_ansi "${meta[utype]:-null}")\" } } | "
-media_updates+=".Media |= . * { Spotify: { Type: \"$(clean_ansi "${spotify[utype]:-null}")\" } } | "
-if [[ ${smail[local]} -eq 1 ]];then
-mail_updates+=".Mail |= . + { Port25: true } | "
-for service in "${services[@]}";do
-if [[ ${smailstatus[$service]} == "true" ]];then
-mail_updates+=".Mail |= . + { \"$service\": true } | "
-else
-mail_updates+=".Mail |= . + { \"$service\": false } | "
+factor_updates+=$(factor_bool "${proxycheck[robot]}" "ProxyCheck" "Robot")
+media_updates+=".Media |= . * { TikTok: { Status: \"$(_jstr "$(clean_ansi "${tiktok[ustatus]:-null}")")\", Region: \"$(_jstr "$(clean_ansi "${tiktok[uregion]}"|tr -d '[]')")\", Type: \"$(_jstr "$(clean_ansi "${tiktok[utype]:-null}")")\" } } | "
+media_updates+=".Media |= . * { DisneyPlus: { Status: \"$(_jstr "$(clean_ansi "${disney[ustatus]:-null}")")\", Region: \"$(_jstr "$(clean_ansi "${disney[uregion]}"|tr -d '[]')")\", Type: \"$(_jstr "$(clean_ansi "${disney[utype]:-null}")")\" } } | "
+media_updates+=".Media |= . * { Netflix: { Status: \"$(_jstr "$(clean_ansi "${netflix[ustatus]:-null}")")\", Region: \"$(_jstr "$(clean_ansi "${netflix[uregion]}"|tr -d '[]')")\", Type: \"$(_jstr "$(clean_ansi "${netflix[utype]:-null}")")\" } } | "
+media_updates+=".Media |= . * { Youtube: { Status: \"$(_jstr "$(clean_ansi "${youtube[ustatus]:-null}")")\", Region: \"$(_jstr "$(clean_ansi "${youtube[uregion]}"|tr -d '[]')")\", Type: \"$(_jstr "$(clean_ansi "${youtube[utype]:-null}")")\" } } | "
+media_updates+=".Media |= . * { AmazonPrimeVideo: { Status: \"$(_jstr "$(clean_ansi "${amazon[ustatus]:-null}")")\", Region: \"$(_jstr "$(clean_ansi "${amazon[uregion]}"|tr -d '[]')")\", Type: \"$(_jstr "$(clean_ansi "${amazon[utype]:-null}")")\" } } | "
+media_updates+=".Media |= . * { Reddit: { Status: \"$(_jstr "$(clean_ansi "${reddit[ustatus]:-null}")")\", Region: \"$(_jstr "$(clean_ansi "${reddit[uregion]}"|tr -d '[]')")\", Type: \"$(_jstr "$(clean_ansi "${reddit[utype]:-null}")")\" } } | "
+media_updates+=".Media |= . * { ChatGPT: { Status: \"$(_jstr "$(clean_ansi "${chatgpt[ustatus]:-null}")")\", Region: \"$(_jstr "$(clean_ansi "${chatgpt[uregion]}"|tr -d '[]')")\", Type: \"$(_jstr "$(clean_ansi "${chatgpt[utype]:-null}")")\" } } | "
+media_updates+=".Media |= . * { InstagramAudio: { Status: \"$(_jstr "$(clean_ansi "${instagram_audio[ustatus]:-null}")")\", Region: \"$(_jstr "$(clean_ansi "${instagram_audio[uregion]}"|tr -d '[]')")\", Type: \"$(_jstr "$(clean_ansi "${instagram_audio[utype]:-null}")")\" } } | "
+media_updates+=".Media |= . * { Meta: { Status: \"$(_jstr "$(clean_ansi "${meta[ustatus]:-null}")")\", Region: \"$(_jstr "$(clean_ansi "${meta[uregion]}"|tr -d '[]')")\", Type: \"$(_jstr "$(clean_ansi "${meta[utype]:-null}")")\" } } | "
+media_updates+=".Media |= . * { Spotify: { Status: \"$(_jstr "$(clean_ansi "${spotify[ustatus]:-null}")")\", Region: \"$(_jstr "$(clean_ansi "${spotify[uregion]}"|tr -d '[]')")\", Type: \"$(_jstr "$(clean_ansi "${spotify[utype]:-null}")")\" } } | "
+local _tmp_json _prov_nb _prov_org
+_tmp_json=$(printf '%s' "$ipjson"|jq "$head_updates$basic_updates$type_updates$score_updates$factor_updates$media_updates.")
+if [ $? -eq 0 ]&&[ -n "$_tmp_json" ];then
+ipjson="$_tmp_json"
 fi
-done
-elif [[ ${smail[local]} -eq 2 ]];then
-mail_updates+=".Mail |= . + { Port25: null } | "
-for service in "${services[@]}";do
-mail_updates+=".Mail |= . + { \"$service\": null } | "
-done
-else
-mail_updates+=".Mail |= . + { Port25: false } | "
-for service in "${services[@]}";do
-mail_updates+=".Mail |= . + { \"$service\": false } | "
-done
+_prov_nb=$(_mask_prefix "$(_strip_ctrl "${prov[prefix]}")")
+_prov_org=$(_mask_text_ip "$(_strip_ctrl "${prov[org]}")" "$IP")
+_tmp_json=$(printf '%s' "$ipjson"|jq --arg nb "$_prov_nb" --arg rir "$(_strip_ctrl "${prov[rir]}")" --arg org "$_prov_org" --arg yr "$(_strip_ctrl "${prov[reg_year]}")" --arg alloc "$(_strip_ctrl "${prov[alloc_type]}")" --arg lease "$(_strip_ctrl "${prov[lease]}")" '.Info.Provenance = {Netblock:(if $nb=="" then "null" else $nb end), RIR:(if $rir=="" then "null" else $rir end), Org:(if $org=="" then "null" else $org end), RegYear:(if $yr=="" then "null" else $yr end), AllocType:(if $alloc=="" then "null" else $alloc end), Lease:(if $lease=="" then "null" else $lease end)}')
+if [ $? -eq 0 ]&&[ -n "$_tmp_json" ];then
+ipjson="$_tmp_json"
 fi
-mail_updates+=".Mail |= . * { DNSBlacklist: { Total: ${smail[t]:-null} } } | "
-mail_updates+=".Mail |= . * { DNSBlacklist: { Clean: ${smail[c]:-null} } } | "
-mail_updates+=".Mail |= . * { DNSBlacklist: { Marked: ${smail[m]:-null} } } | "
-mail_updates+=".Mail |= . * { DNSBlacklist: { Blacklisted: ${smail[b]:-null} } } | "
-ipjson=$(echo "$ipjson"|jq "$head_updates$basic_updates$type_updates$score_updates$factor_updates$media_updates$mail_updates.")
+local _m_port="null" _m_skip="false" _m_svc_body="" _m_det_body="" _ms _msep="" _md _mb
+if [ "${smail[skipped]:-0}" -eq 1 ];then
+_m_skip="true"
+elif [ "${smail[proxy_skip]:-0}" -eq 1 ];then
+_m_port="null"
+elif [ "${smail[local]:-0}" -eq 1 ];then
+_m_port="true"
+else
+_m_port="false"
+fi
+for _ms in "${services[@]}";do
+_md="${smaildetail[$_ms]:-}"
+if [ "${smail[skipped]:-0}" -eq 1 ]||[ "${smail[proxy_skip]:-0}" -eq 1 ];then
+_md="skipped"; _mb="null"
+elif [ "$_md" = "ok" ]||[ "${smailstatus[$_ms]:-}" = "true" ];then
+_md="ok"; _mb="true"
+elif [ "$_md" = "rejected" ];then
+_mb="false"
+else
+_md="${_md:-unreachable}"; _mb="false"
+fi
+_m_svc_body+="${_msep}\"${_ms}\":${_mb}"
+_m_det_body+="${_msep}\"${_ms}\":\"${_md}\""
+_msep=","
+done
+local _m_svc_json="{${_m_svc_body}}" _m_det_json="{${_m_det_body}}"
+local _dt="null" _dc="null" _dm="null" _db="null"
+[[ "${smail[t]:-}" =~ ^[0-9]+$ ]]&&_dt="${smail[t]}"
+[[ "${smail[c]:-}" =~ ^[0-9]+$ ]]&&_dc="${smail[c]}"
+[[ "${smail[m]:-}" =~ ^[0-9]+$ ]]&&_dm="${smail[m]}"
+[[ "${smail[b]:-}" =~ ^[0-9]+$ ]]&&_db="${smail[b]}"
+_tmp_json=$(printf '%s' "$ipjson"|jq --argjson skipped "$_m_skip" --argjson port25 "$_m_port" --argjson svcs "$_m_svc_json" --argjson det "$_m_det_json" --argjson dt "$_dt" --argjson dc "$_dc" --argjson dm "$_dm" --argjson db "$_db" --arg bl "${smail[bl_hits]:-}" --arg mk "${smail[mk_hits]:-}" '.Mail = ($svcs + {Skipped:$skipped, Port25:$port25, ProviderDetail:$det, DNSBlacklist:{Total:$dt, Clean:$dc, Marked:$dm, Blacklisted:$db, Hits:(if $bl=="" then [] else ($bl|split(",")) end), MarkedHits:(if $mk=="" then [] else ($mk|split(",")) end)}})')
+if [ $? -eq 0 ]&&[ -n "$_tmp_json" ];then
+ipjson="$_tmp_json"
+fi
 }
 check_IP(){
 IP=$1
+local ver=$2
 ibar_step=0
+trap "kill_progress_bar" RETURN
 ipjson='{
       "Head": {},
       "Info": {},
@@ -2991,33 +3797,134 @@ ipjson='{
       "Media": {},
       "Mail": {}
     }'
-[[ $2 -eq 4 ]]&&hide_ipv4 $IP
-[[ $2 -eq 6 ]]&&hide_ipv6 $IP
+maxmind=(); prov=(); ipinfo=(); scamalytics=(); ipregistry=(); ipapi=(); abuseipdb=(); ip2location=(); proxycheck=(); ipdata=()
+tiktok=(); disney=(); netflix=(); youtube=(); amazon=(); reddit=(); instagram_audio=(); meta=(); spotify=(); chatgpt=()
+smailstatus=(); smaildetail=()
+local _sk
+for _sk in local remote skipped proxy_skip t c m b bl_hits mk_hits sdnsbl "${services[@]}";do
+unset "smail[$_sk]"
+done
+[[ $ver -eq 4 ]]&&hide_ipv4 "$IP"
+[[ $ver -eq 6 ]]&&hide_ipv6 "$IP"
+_init_work_root
+local stage_d
+stage_d=$(mktemp -d "${_WORK_ROOT}/XXXXXX" 2>/dev/null)
+if [ -n "$stage_d" ];then
+# Stage 1a: db_maxmind in parent (sets mode_lite) + countRunTimes & db_provenance in parallel
+( CONCURRENT_STAGE=1; countRunTimes; _save_assoc_keys "$stage_d/stail.sh" stail today total ) &
+( CONCURRENT_STAGE=1; db_provenance "$ver"; _save_assoc "$stage_d/prov.sh" prov ) &
+db_maxmind "$ver"
+wait
+[ -s "$stage_d/stail.sh" ]&&source "$stage_d/stail.sh"
+_load_assoc "$stage_d/prov.sh" prov
+
+# Stage 1b: Risk DBs concurrently (max 2 concurrent workers hitting ipinfo.check.place)
+ibar_step=20
+_start_stage_bar "$Font_Cyan$Font_B${sinfo[stage_db]}$Font_Suffix" $((40-${sinfo[lstage_db]}))
+( CONCURRENT_STAGE=1; db_ipinfo; _save_assoc "$stage_d/ipinfo.sh" ipinfo ) &
+( CONCURRENT_STAGE=1; db_ipregistry "$ver"; _save_assoc "$stage_d/ipregistry.sh" ipregistry ) &
+( CONCURRENT_STAGE=1; db_proxycheck "$ver"; _save_assoc "$stage_d/proxycheck.sh" proxycheck ) &
+( CONCURRENT_STAGE=1; db_ipapi "$ver"; _save_assoc "$stage_d/ipapi.sh" ipapi
+  if [ "$mode_lite" -eq 0 ];then
+    db_abuseipdb "$ver"; _save_assoc "$stage_d/abuseipdb.sh" abuseipdb
+    db_ipdata "$ver"; _save_assoc "$stage_d/ipdata.sh" ipdata
+  fi ) &
+if [ "$mode_lite" -eq 0 ];then
+( CONCURRENT_STAGE=1; db_scamalytics "$ver"; _save_assoc "$stage_d/scamalytics.sh" scamalytics
+  db_ip2location "$ver"; _save_assoc "$stage_d/ip2location.sh" ip2location ) &
+fi
+wait
+kill_progress_bar
+_load_assoc "$stage_d/ipinfo.sh" ipinfo
+_load_assoc "$stage_d/ipregistry.sh" ipregistry
+_load_assoc "$stage_d/proxycheck.sh" proxycheck
+_load_assoc "$stage_d/ipapi.sh" ipapi
+if [ "$mode_lite" -eq 0 ];then
+_load_assoc "$stage_d/scamalytics.sh" scamalytics
+_load_assoc "$stage_d/abuseipdb.sh" abuseipdb
+_load_assoc "$stage_d/ip2location.sh" ip2location
+_load_assoc "$stage_d/ipdata.sh" ipdata
+fi
+
+# Stage 2: All 10 media, social & AI checks in parallel
+ibar_step=55
+_start_stage_bar "$Font_Cyan$Font_B${sinfo[stage_media]}$Font_Suffix" $((40-${sinfo[lstage_media]}))
+( CONCURRENT_STAGE=1; MediaUnlockTest_TikTok "$ver"; _save_assoc "$stage_d/tiktok.sh" tiktok ) &
+( CONCURRENT_STAGE=1; MediaUnlockTest_DisneyPlus "$ver"; _save_assoc "$stage_d/disney.sh" disney ) &
+( CONCURRENT_STAGE=1; MediaUnlockTest_Netflix "$ver"; _save_assoc "$stage_d/netflix.sh" netflix ) &
+( CONCURRENT_STAGE=1; MediaUnlockTest_YouTube_Premium "$ver"; _save_assoc "$stage_d/youtube.sh" youtube ) &
+( CONCURRENT_STAGE=1; MediaUnlockTest_PrimeVideo_Region "$ver"; _save_assoc "$stage_d/amazon.sh" amazon ) &
+( CONCURRENT_STAGE=1; MediaUnlockTest_Reddit "$ver"; _save_assoc "$stage_d/reddit.sh" reddit ) &
+( CONCURRENT_STAGE=1; MediaUnlockTest_InstagramAudio "$ver"; _save_assoc "$stage_d/instagram_audio.sh" instagram_audio ) &
+( CONCURRENT_STAGE=1; MediaUnlockTest_Meta "$ver"; _save_assoc "$stage_d/meta.sh" meta ) &
+( CONCURRENT_STAGE=1; MediaUnlockTest_Spotify "$ver"; _save_assoc "$stage_d/spotify.sh" spotify ) &
+( CONCURRENT_STAGE=1; OpenAITest "$ver"; _save_assoc "$stage_d/chatgpt.sh" chatgpt ) &
+wait
+kill_progress_bar
+_load_assoc "$stage_d/tiktok.sh" tiktok
+_load_assoc "$stage_d/disney.sh" disney
+_load_assoc "$stage_d/netflix.sh" netflix
+_load_assoc "$stage_d/youtube.sh" youtube
+_load_assoc "$stage_d/amazon.sh" amazon
+_load_assoc "$stage_d/reddit.sh" reddit
+_load_assoc "$stage_d/instagram_audio.sh" instagram_audio
+_load_assoc "$stage_d/meta.sh" meta
+_load_assoc "$stage_d/spotify.sh" spotify
+_load_assoc "$stage_d/chatgpt.sh" chatgpt
+
+# Stage 3: Mail + DNSBL in parallel (or skipped via -S)
+if [ "$mode_skip_mail" -eq 1 ];then
+smail[skipped]=1
+else
+ibar_step=85
+_start_stage_bar "$Font_Cyan$Font_B${sinfo[stage_mail]}$Font_Suffix" $((40-${sinfo[lstage_mail]}))
+( CONCURRENT_STAGE=1; check_mail "$ver"
+  _save_assoc_keys "$stage_d/mail.sh" smail local remote skipped proxy_skip "${services[@]}"
+  _save_assoc "$stage_d/mail_st.sh" smailstatus
+  _save_assoc "$stage_d/mail_dt.sh" smaildetail ) &
+if [ "$ver" -eq 4 ];then
+( CONCURRENT_STAGE=1; check_dnsbl "$IP"
+  _save_assoc_keys "$stage_d/dnsbl.sh" smail t c m b bl_hits mk_hits sdnsbl ) &
+fi
+wait
+kill_progress_bar
+[ -s "$stage_d/mail.sh" ]&&source "$stage_d/mail.sh"
+_load_assoc "$stage_d/mail_st.sh" smailstatus
+_load_assoc "$stage_d/mail_dt.sh" smaildetail
+[ -s "$stage_d/dnsbl.sh" ]&&source "$stage_d/dnsbl.sh"
+fi
+rm -rf "$stage_d"
+else
 countRunTimes
-db_maxmind $2
+db_maxmind "$ver"
+db_provenance "$ver"
 db_ipinfo
-[[ $mode_lite -eq 0 ]]&&db_scamalytics $2||scamalytics=()
-db_ipregistry $2
-db_ipapi $2
-[[ $mode_lite -eq 0 ]]&&db_abuseipdb $2||abuseipdb=()
-[[ $mode_lite -eq 0 ]]&&db_ip2location $2||ip2location=()
-db_dbip
-db_ipwhois $2
-[[ $mode_lite -eq 0 ]]&&db_ipdata $2||ipdata=()
-MediaUnlockTest_TikTok $2
-MediaUnlockTest_DisneyPlus $2
-MediaUnlockTest_Netflix $2
-MediaUnlockTest_YouTube_Premium $2
-MediaUnlockTest_PrimeVideo_Region $2
-MediaUnlockTest_Reddit $2
-MediaUnlockTest_InstagramAudio $2
-MediaUnlockTest_Meta $2
-MediaUnlockTest_Spotify $2
-OpenAITest $2
-check_mail
-[[ $2 -eq 4 ]]&&check_dnsbl "$IP" 50
-echo -ne "$Font_LineClear" 1>&2
-if [ $2 -eq 4 ]||[[ $IPV4work -eq 0 || $IPV4check -eq 0 ]];then
+[[ $mode_lite -eq 0 ]]&&db_scamalytics "$ver"||scamalytics=()
+db_ipregistry "$ver"
+db_ipapi "$ver"
+[[ $mode_lite -eq 0 ]]&&db_abuseipdb "$ver"||abuseipdb=()
+[[ $mode_lite -eq 0 ]]&&db_ip2location "$ver"||ip2location=()
+db_proxycheck "$ver"
+[[ $mode_lite -eq 0 ]]&&db_ipdata "$ver"||ipdata=()
+MediaUnlockTest_TikTok "$ver"
+MediaUnlockTest_DisneyPlus "$ver"
+MediaUnlockTest_Netflix "$ver"
+MediaUnlockTest_YouTube_Premium "$ver"
+MediaUnlockTest_PrimeVideo_Region "$ver"
+MediaUnlockTest_Reddit "$ver"
+MediaUnlockTest_InstagramAudio "$ver"
+MediaUnlockTest_Meta "$ver"
+MediaUnlockTest_Spotify "$ver"
+OpenAITest "$ver"
+if [ "$mode_skip_mail" -eq 1 ];then
+smail[skipped]=1
+else
+check_mail "$ver"
+[[ $ver -eq 4 ]]&&check_dnsbl "$IP"
+fi
+fi
+[ "${mode_json:-0}" -eq 0 ]&&[ -t 2 ]&&echo -ne "$Font_LineClear" 1>&2
+if [ $ver -eq 4 ]||[[ $IPV4work -eq 0 || $IPV4check -eq 0 ]];then
 for ((i=0; i<ADLines; i++));do
 echo -ne "$Font_LineUp" 1>&2
 echo -ne "$Font_LineClear" 1>&2
@@ -3030,7 +3937,7 @@ show_type
 show_score
 show_factor
 show_media
-show_mail $2
+show_mail "$ver"
 show_tail)
 else
 local ip_report=$(show_head
@@ -3039,21 +3946,24 @@ show_type_lite
 show_score
 show_factor_lite
 show_media
-show_mail $2
+show_mail "$ver"
 show_tail)
 fi
 local report_link=""
 [[ mode_json -eq 1 || mode_output -eq 1 || mode_privacy -eq 0 ]]&&save_json
-[[ $mode_lite -eq 0 && mode_privacy -eq 0 ]]&&report_link=$(curl -$2 -s -X POST https://upload.check.place -d "type=ip" --data-urlencode "json=$ipjson" --data-urlencode "content=$ip_report")
-[[ mode_json -eq 0 ]]&&echo -ne "\r$ip_report\n"
-[[ mode_json -eq 0 && mode_privacy -eq 0 && $report_link == *"https://Report.Check.Place/"* ]]&&echo -ne "\r${stail[link]}$report_link$Font_Suffix\n"
-[[ mode_json -eq 1 ]]&&echo -ne "\r$ipjson\n"
+[[ $mode_lite -eq 0 && mode_privacy -eq 0 && mode_json -eq 0 ]]&&report_link=$(curl -$ver -s --max-time 10 -X POST https://upload.check.place -d "type=ip" --data-urlencode "json=$ipjson" --data-urlencode "content=$ip_report")
+if [[ mode_json -eq 0 ]];then
+echo -ne "\r$ip_report\n"
+[[ mode_privacy -eq 0 && $report_link == *"https://Report.Check.Place/"* ]]&&echo -ne "\r${stail[link]}$report_link$Font_Suffix\n"
 echo -ne "\r\n"
+else
+JSON_RESULTS+=("$ipjson")
+fi
 if [[ mode_output -eq 1 ]];then
 case "$outputfile" in
 *.[aA][nN][sS][iI])echo "$ip_report" >>"$outputfile" 2>/dev/null
 ;;
-*.[jJ][sS][oO][nN])echo "$ipjson" >>"$outputfile" 2>/dev/null
+*.[jJ][sS][oO][nN])[[ mode_json -eq 0 ]]&&JSON_RESULTS+=("$ipjson")
 ;;
 *)echo -e "$ip_report"|sed 's/\x1b\[[0-9;]*[mGKHF]//g' >>"$outputfile" 2>/dev/null
 esac
@@ -3061,20 +3971,57 @@ fi
 }
 generate_random_user_agent
 adapt_locale
-check_connectivity
-read_ref
-get_ipv4
-get_ipv6
-is_valid_ipv4 $IPV4
-is_valid_ipv6 $IPV6
 get_opts "$@"
-[[ mode_no -eq 0 ]]&&install_dependencies 1>&2
 set_language
 if [[ $ERRORcode -ne 0 ]];then
 echo -ne "\r$Font_B$Font_Red${swarn[$ERRORcode]}$Font_Suffix\n"
 exit $ERRORcode
 fi
-clear
+[[ $mode_no -eq 0 ]]&&install_dependencies 1>&2
+if [[ $ERRORcode -ne 0 ]];then
+echo -ne "\r$Font_B$Font_Red${swarn[$ERRORcode]}$Font_Suffix\n"
+exit $ERRORcode
+fi
+check_connectivity
+read_ref
+if [[ $IPV4check -ne 0 && $IPV6check -ne 0 ]];then
+_init_work_root
+_ip_d=$(mktemp -d "${_WORK_ROOT}/XXXXXX" 2>/dev/null)
+if [ -n "$_ip_d" ];then
+( get_ipv4; printf '%s' "$IPV4" >"$_ip_d/v4" ) &
+( get_ipv6; printf '%s' "$IPV6" >"$_ip_d/v6" ) &
+wait
+[ -s "$_ip_d/v4" ]&&IPV4=$(cat "$_ip_d/v4")
+[ -s "$_ip_d/v6" ]&&IPV6=$(cat "$_ip_d/v6")
+rm -rf "$_ip_d"
+else
+get_ipv4
+get_ipv6
+fi
+is_valid_ipv4 "$IPV4"
+is_valid_ipv6 "$IPV6"
+elif [[ $IPV4check -ne 0 ]];then
+get_ipv4
+is_valid_ipv4 "$IPV4"
+elif [[ $IPV6check -ne 0 ]];then
+get_ipv6
+is_valid_ipv6 "$IPV6"
+fi
+if [[ -n $useNIC && $IPV4work -eq 0 && $IPV6work -eq 0 ]];then
+ERRORcode=7
+elif [[ -n $usePROXY && $IPV4work -eq 0 && $IPV6work -eq 0 ]];then
+ERRORcode=8
+elif [[ $IPV4check -eq 1 && $IPV6check -eq 0 && $IPV4work -eq 0 ]];then
+ERRORcode=40
+elif [[ $IPV4check -eq 0 && $IPV6check -eq 1 && $IPV6work -eq 0 ]];then
+ERRORcode=60
+fi
+if [[ $ERRORcode -ne 0 ]];then
+echo -ne "\r$Font_B$Font_Red${swarn[$ERRORcode]}$Font_Suffix\n"
+exit $ERRORcode
+fi
+[[ $mode_json -eq 0 ]]&&[ -t 1 ]&&clear
 ADLines=0
 [[ $IPV4work -ne 0 && $IPV4check -ne 0 ]]&&check_IP "$IPV4" 4
 [[ $IPV6work -ne 0 && $IPV6check -ne 0 ]]&&check_IP "$IPV6" 6
+_emit_json_outputs
