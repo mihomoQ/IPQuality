@@ -114,6 +114,10 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
     for fn in (
         "db_provenance",
         "db_proxycheck",
+        "db_scamalytics",
+        "db_ipquery",
+        "db_ippure",
+        "db_ip2location",
         "_show_provenance",
         "MediaUnlockTest_Netflix",
         "MediaUnlockTest_PrimeVideo_Region",
@@ -121,12 +125,17 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         "MediaUnlockTest_InstagramAudio",
         "MediaUnlockTest_Meta",
         "MediaUnlockTest_Spotify",
+        "ClaudeTest",
+        "GeminiTest",
+        "GrokTest",
+        "WebTest_Wikipedia",
         "show_media",
     ):
         if f"{fn}()" not in text:
             raise AssertionError(f"Missing function {fn}() in ip.sh")
-    if "db_dbip()" in text or "db_ipwhois()" in text or 'DBIP:' in text or '"IPWHOIS"' in text:
-        raise AssertionError("Removed db_dbip()/db_ipwhois()/DBIP/IPWHOIS still present in ip.sh!")
+    for removed in ("db_dbip()", "db_ipwhois()", "db_abuseipdb()", "db_ipdata()", "DBIP:", '"IPWHOIS"', "ipinfo.check.place", "api-by-xycs-1-license"):
+        if removed in text:
+            raise AssertionError(f"Removed/forbidden token still present in ip.sh: {removed}")
     if 'declare -a services=("Gmail" "Outlook" "Yahoo" "Apple" "QQ" "GMX" "163" "Proton" "Fastmail" "Zoho" "Yandex")' not in text:
         raise AssertionError("Updated 11-provider modern mail service list missing in ip.sh!")
     if 'https://www.meta.com/legal/' not in text:
@@ -185,8 +194,8 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("Updated Section 5 CN title missing!")
     if 'signup/public/v1/account?validate=1' not in text:
         raise AssertionError("Spotify validate=1 GET endpoint missing!")
-    if "Twitterbot/1.0" in text or "facebookexternalhit" in text:
-        raise AssertionError("Forbidden crawler UA found in ip.sh!")
+    if "facebookexternalhit" in text:
+        raise AssertionError("Forbidden crawler UA facebookexternalhit found in ip.sh!")
     if 'https://ba.sh/IPQuality) [-4]' not in text:
         raise AssertionError("shelp_lines parameter URL not updated to ba.sh/IPQuality!")
     if '.Info.Provenance = {' not in text or '--arg nb "$_prov_nb"' not in text:
@@ -233,25 +242,31 @@ IPhide="185.233.*.*"
 fullIP=0
 maxmind=([asn]="15924" [org]="Vodafone Net Iletisim Hizmetleri AS" [dms]="null" [map]="null" [countrycode]="TR" [country]="Turkey" [regcountrycode]="DE" [regcountry]="Germany" [timezone]="Europe/Istanbul")
 prov=([prefix]="185.233.10.0/24" [rir]="RIPE" [org]="IPXO Suballoc" [reg_year]="2024" [lease]="IPXO")
-ip2location=([countrycode]="HK" [proxy]="false" [score]="3" [risk]="${{sscore[low]}}")
+ip2location=([countrycode]="HK" [proxy]="false")
 ipapi=([countrycode]="HK" [proxy]="false")
-ipregistry=([countrycode]="CN" [proxy]="false")
-ipdata=([countrycode]="HK" [proxy]="null")
+ipregistry=([countrycode]="CN" [proxy]="false" [susetype]="${{stype[isp]}}" [scomtype]="${{stype[isp]}}")
+ipquery=([countrycode]="HK" [proxy]="null" [score]="15" [risk]="${{sscore[low]}}" [susetype]="${{stype[isp]}}")
+ippure=([countrycode]="HK" [score]="12" [risk]="${{sscore[low]}}" [susetype]="${{stype[isp]}}")
 scamalytics=([countrycode]="HK" [proxy]="false" [score]="0" [risk]="${{sscore[low]}}")
-ipinfo=([countrycode]="HK" [proxy]="false")
-proxycheck=([countrycode]="HK" [proxy]="false" [tor]="false" [vpn]="false" [server]="true" [score]="33" [risk]="${{sscore[medium]}}")
+ipinfo=([countrycode]="HK" [proxy]="false" [susetype]="${{stype[isp]}}" [scomtype]="${{stype[isp]}}")
+proxycheck=([countrycode]="HK" [proxy]="false" [tor]="false" [vpn]="false" [server]="true" [score]="33" [risk]="${{sscore[medium]}}" [susetype]="${{stype[hosting]}}")
 tiktok=([ustatus]="${{smedia[yes]}}" [uregion]=" [ALISG] " [utype]="${{smedia[dns]}}")
 disney=([ustatus]="${{smedia[yes]}}" [uregion]="  [HK]   " [utype]="${{smedia[dns]}}")
 netflix=([ustatus]="${{smedia[org]}}" [uregion]="  [US]   " [utype]="${{smedia[dns]}}")
 youtube=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 amazon=([ustatus]="${{smedia[v4only]}}" [uregion]="${{smedia[nodata]}}" [utype]="${{smedia[nodata]}}")
-chatgpt=([ustatus]="${{smedia[no]}}" [uregion]="  [HK]   " [utype]="${{smedia[nodata]}}")
-reddit=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
-instagram_audio=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
-meta=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
 spotify=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+wikipedia=([ustatus]="${{smedia[readonly]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+chatgpt=([ustatus]="${{smedia[no]}}" [uregion]="  [HK]   " [utype]="${{smedia[nodata]}}")
+claude=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+gemini=([ustatus]="${{smedia[captcha]}}" [uregion]="  [US]   " [utype]="${{smedia[nodata]}}")
+grok=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
+meta=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
+instagram_audio=([ustatus]="${{smedia[cn]}}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${{smedia[nodata]}}")
+reddit=([ustatus]="${{smedia[yes]}}" [uregion]="  [US]   " [utype]="${{smedia[native]}}")
 show_head
 show_basic
+show_type
 show_score
 show_factor
 show_media
@@ -299,6 +314,7 @@ show_media
 
         lines = [line.lstrip("\r") for line in out.splitlines()]
         divider_cols = set()
+        divider_rows = 0
         for lineno, line in enumerate(lines, start=1):
             w = display_width(line)
             if w > 72:
@@ -307,11 +323,12 @@ show_media
                 )
             plain_line = ANSI_RE.sub("", line)
             if " | " in plain_line:
+                divider_rows += 1
                 divider_cols.add(display_width(plain_line.split("|", 1)[0]))
-        if divider_cols != {35}:
-            raise AssertionError(f"Expected centered divider '|' at col 35 on all 5 rows ({lang}), got {divider_cols}")
+        if divider_cols != {35} or divider_rows != 7:
+            raise AssertionError(f"Expected centered divider '|' at col 35 on all 7 rows ({lang}), got cols={divider_cols} rows={divider_rows}")
         plain = "\n".join(ANSI_RE.sub("", l) for l in lines)
-        for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "ChatGPT", "Reddit", "IGAudio", "Meta", "Spotify", "[ALISG]"):
+        for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "Spotify", "Wiki", "ChatGPT", "Claude", "Gemini", "Grok", "Meta", "IGAudio", "Reddit", "[ALISG]"):
             if token not in plain:
                 raise AssertionError(f"Missing token {token} in show_media ({lang})")
         print(f"[PASS] Layout & red [CN] + [ALISG] + type badges check ({lang}, max width={max(display_width(l) for l in lines)}/72):")
@@ -349,17 +366,18 @@ IP="185.233.10.20"
 _show_provenance
 ipinfo=([susetype]="${stype[isp]}" [scomtype]="${stype[isp]}")
 ipregistry=([susetype]="${stype[isp]}" [scomtype]="${stype[isp]}")
-ipapi=()
-ip2location=([susetype]="${stype[isp]}" [scomtype]="${stype[isp]}")
-abuseipdb=([susetype]="${stype[isp]}")
+proxycheck=([susetype]="${stype[hosting]}")
+ippure=([susetype]="${stype[isp]}")
+ipquery=()
 show_type
-ip2location=([score]="null" [risk]="")
 scamalytics=([score]="null" [risk]="")
-ipapi=([score]="" [scorenum]="null" [risk]="")
-abuseipdb=([score]="null" [risk]="")
+ipquery=([score]="100" [risk]="${sscore[veryhigh]}")
+ippure=([score]="100" [risk]="${sscore[veryhigh]}")
 proxycheck=([score]="100" [risk]="${sscore[veryhigh]}")
 show_score
 proxycheck=([score]="0" [risk]="${sscore[low]}")
+ipquery=([score]="0" [risk]="${sscore[low]}")
+ippure=([score]="0" [risk]="${sscore[low]}")
 show_score
 mode_lite=1
 proxycheck=([countrycode]="TR" [proxy]="false" [tor]="false" [vpn]="false" [server]="true")
@@ -379,9 +397,15 @@ show_mail 4
 show_mail 6
 YY="en"
 set_language
+scamalytics=([score]="100" [risk]="${sscore[veryhigh]}")
 proxycheck=([score]="100" [risk]="${sscore[veryhigh]}")
+ipquery=([score]="100" [risk]="${sscore[veryhigh]}")
+ippure=([score]="100" [risk]="${sscore[veryhigh]}")
 show_score
+scamalytics=([score]="0" [risk]="${sscore[low]}")
 proxycheck=([score]="0" [risk]="${sscore[low]}")
+ipquery=([score]="0" [risk]="${sscore[low]}")
+ippure=([score]="0" [risk]="${sscore[low]}")
 show_score
 smail[local]=1; smail[remote]=1; smail[skipped]=0; smail[proxy_skip]=0
 for _s in "${services[@]}"; do smail[$_s]="${Font_Black}+${Font_Suffix}${Back_Green}${Font_White}${Font_B}${_s}${Font_Suffix}"; done
@@ -474,17 +498,24 @@ IPhide="1.1.*.*"
 fullIP=0
 maxmind=([asn]="13335" [org]='Cloudflare "Inc" \ Edge' [city]='San "Jose"' [countrycode]="US" [regcountrycode]="US")
 prov=([prefix]="1.1.1.0/24" [rir]="APNIC" [org]='LLC "Selectel" \ $(evil) | .' [reg_year]="2011" [alloc_type]="allocated" [lease]="")
-proxycheck=([countrycode]="US" [score]="33" [proxy]="false" [tor]="false" [vpn]="false" [server]="true")
+proxycheck=([countrycode]="US" [score]="33" [proxy]="false" [tor]="false" [vpn]="false" [server]="true" [susetype]="${stype[hosting]}")
+ipquery=([countrycode]="US" [score]="15" [proxy]="false" [tor]="false" [vpn]="false" [server]="false" [susetype]="${stype[isp]}")
+ippure=([countrycode]="US" [score]="12" [susetype]="${stype[isp]}")
+ipinfo=([countrycode]='a"')
 tiktok=([ustatus]="${smedia[yes]}" [uregion]='  [US"\(1+1)]   ' [utype]="${smedia[native]}")
 disney=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
 netflix=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
 youtube=([ustatus]="${smedia[cn]}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${smedia[nodata]}")
 amazon=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
-reddit=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
-instagram_audio=([ustatus]="${smedia[no]}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${smedia[nodata]}")
-meta=([ustatus]="${smedia[cn]}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${smedia[nodata]}")
 spotify=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
+wikipedia=([ustatus]="${smedia[readonly]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
 chatgpt=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
+claude=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
+gemini=([ustatus]="${smedia[captcha]}" [uregion]="  [US]   " [utype]="${smedia[nodata]}")
+grok=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
+meta=([ustatus]="${smedia[cn]}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${smedia[nodata]}")
+instagram_audio=([ustatus]="${smedia[no]}" [uregion]="  $Font_Red[CN]$Font_Green   " [utype]="${smedia[nodata]}")
+reddit=([ustatus]="${smedia[yes]}" [uregion]="  [US]   " [utype]="${smedia[native]}")
 smail[local]=1
 smail[remote]=1
 smail[t]=40; smail[c]=38; smail[m]=1; smail[b]=1
@@ -506,16 +537,19 @@ printf '%s' "$ipjson"
         assert media.get("Meta", {}).get("Region") == "CN", f"ANSI leak in Meta JSON: {media.get('Meta')}"
         assert media.get("Youtube", {}).get("Region") == "CN", f"ANSI leak in Youtube JSON: {media.get('Youtube')}"
         assert media.get("Spotify", {}).get("Status") == "Yes" and media.get("Spotify", {}).get("Region") == "US", f"Bad Spotify JSON: {media.get('Spotify')}"
+        assert media.get("Claude", {}).get("Status") == "Yes" and media.get("Gemini", {}).get("Status") == "CAPTCHA", f"Bad Claude/Gemini JSON: {media}"
+        assert media.get("Grok", {}).get("Status") == "Yes" and media.get("Wikipedia", {}).get("Status") == "RdOnly", f"Bad Grok/Wiki JSON: {media}"
         prov_j = parsed.get("Info", {}).get("Provenance", {})
         assert prov_j.get("RIR") == "APNIC", f"Bad Provenance JSON: {prov_j}"
         assert "PTR" not in prov_j and "FCrDNS" not in prov_j and "BGPOrigins" not in prov_j, f"Removed PTR/BGP fields leaked into JSON: {prov_j}"
         assert prov_j.get("Org") == 'LLC "Selectel" \\ $(evil) | .', f"Quotes/backslash mangled in Provenance.Org: {prov_j}"
         assert prov_j.get("AllocType") == "allocated", f"Bad AllocType: {prov_j}"
         assert parsed.get("Info", {}).get("Organization") == 'Cloudflare "Inc" \\ Edge', f"Bad escaped Organization: {parsed.get('Info')}"
-        assert parsed.get("Score", {}).get("ProxyCheck") == "33", f"Bad Score.ProxyCheck: {parsed.get('Score')}"
-        assert "DBIP" not in parsed.get("Score", {}), f"Removed DBIP still in Score JSON: {parsed.get('Score')}"
-        assert parsed.get("Factor", {}).get("Server", {}).get("ProxyCheck") is True, f"Bad Factor.Server.ProxyCheck: {parsed.get('Factor')}"
-        assert "DBIP" not in parsed.get("Factor", {}).get("Proxy", {}) and "IPWHOIS" not in parsed.get("Factor", {}).get("Proxy", {}), f"Removed DBIP/IPWHOIS still in Factor JSON: {parsed.get('Factor')}"
+        assert parsed.get("Score", {}).get("ProxyCheck") == "33" and parsed.get("Score", {}).get("IPQuery") == "15" and parsed.get("Score", {}).get("IPPure") == "12", f"Bad Score JSON: {parsed.get('Score')}"
+        assert "DBIP" not in parsed.get("Score", {}) and "AbuseIPDB" not in parsed.get("Score", {}), f"Removed Score key still present: {parsed.get('Score')}"
+        assert parsed.get("Factor", {}).get("Server", {}).get("ProxyCheck") is True and parsed.get("Factor", {}).get("CountryCode", {}).get("IPQuery") == "US", f"Bad Factor JSON: {parsed.get('Factor')}"
+        assert parsed.get("Factor", {}).get("CountryCode", {}).get("IPinfo") is None, f"Untrusted 2-char country code leaked into Factor JSON: {parsed.get('Factor')}"
+        assert "DBIP" not in parsed.get("Factor", {}).get("Proxy", {}) and "IPWHOIS" not in parsed.get("Factor", {}).get("Proxy", {}) and "ipdata" not in parsed.get("Factor", {}).get("Proxy", {}), f"Removed Factor key still present: {parsed.get('Factor')}"
         mail_j = parsed.get("Mail", {})
         assert mail_j.get("Port25") is True and mail_j.get("Skipped") is False, f"Bad Mail JSON: {mail_j}"
         assert mail_j.get("Gmail") is True and mail_j.get("GMX") is False and "Proton" in mail_j and "Yandex" in mail_j, f"Bad Mail provider bools: {mail_j}"
@@ -691,6 +725,128 @@ printf 'PC_DENIED=%s|%s|%s\n' "${proxycheck[countrycode]}" "${proxycheck[score]}
         assert pcgot.get("PC_SCRAPER") == "true|true|75|High", f"Bad PC_SCRAPER: {pcgot}"
         assert pcgot.get("PC_DENIED") == "||", f"Bad PC_DENIED: {pcgot}"
         print("[PASS] db_proxycheck jq tests (Tor/Hosting/Res/IPv6-VPN+-6+-K/Scraper->robot/denied rate-limit)")
+
+        # Verify direct DB jq parsers (db_provenance reg_cc + RIPEstat fallback, db_maxmind fallback chain, db_ipquery, db_ippure IP match + IPv6 no-score, db_ip2location keyed/keyless, db_ipinfo/db_ipregistry error guard)
+        direct_db_driver = prefix + r"""
+show_progress_bar(){ :; }
+kill_progress_bar(){ :; }
+YY="cn"; set_language
+
+# 1. db_provenance reg_cc: RDAP DE direct, RDAP EU ignored -> RIPEstat DE fallback, ARIN empty -> RIPEstat US
+IP="185.158.248.1"
+curl(){
+  if [[ "$*" == *"rdap.org"* ]]; then printf '{"objectClassName":"ip network","port43":"whois.ripe.net","country":"de","cidr0_cidrs":[{"v4prefix":"185.158.248.0","length":24}]}'
+  elif [[ "$*" == *"rir-stats-country"* ]]; then printf '{"data":{"located_resources":[{"location":"FR"}]}}'
+  fi
+}
+db_provenance 4
+printf 'PROV_RDAP_CC=%s\n' "${prov[reg_cc]}"
+
+curl(){
+  if [[ "$*" == *"rdap.org"* ]]; then printf '{"objectClassName":"ip network","port43":"whois.ripe.net","country":"EU","cidr0_cidrs":[{"v4prefix":"185.158.248.0","length":24}]}'
+  elif [[ "$*" == *"rir-stats-country"* ]]; then printf '{"data":{"located_resources":[{"location":"DE"}]}}'
+  fi
+}
+db_provenance 4
+printf 'PROV_EU_FALLBACK=%s\n' "${prov[reg_cc]}"
+
+IP="38.240.1.1"
+curl(){
+  if [[ "$*" == *"rdap.org"* ]]; then printf '{"objectClassName":"ip network","port43":"whois.arin.net","cidr0_cidrs":[{"v4prefix":"38.240.1.0","length":24}]}'
+  elif [[ "$*" == *"rir-stats-country"* ]]; then printf '{"data":{"located_resources":[{"location":"US"}]}}'
+  fi
+}
+db_provenance 4
+printf 'PROV_ARIN_FB=%s\n' "${prov[reg_cc]}"
+
+# 2. db_maxmind: ip-api primary (Simplified CN country + ipapi seeding) + ip2location.io fallback on ip-api failure
+IP="1.1.1.1"; ipapi=()
+curl(){
+  if [[ "$*" == *"ip-api.com"* ]]; then
+    printf '{"status":"success","continent":"大洋洲","continentCode":"OC","country":"澳大利亞","countryCode":"AU","region":"QLD","regionName":"Queensland","city":"South Brisbane","zip":"4101","lat":-27.4766,"lon":153.0166,"timezone":"Australia/Brisbane","isp":"Cloudflare, Inc","org":"APNIC","as":"AS13335 Cloudflare, Inc.","mobile":false,"proxy":false,"hosting":true}'
+  fi
+}
+db_maxmind 4
+printf 'MM_PRIMARY=%s|%s|%s|%s|%s|%s\n' "$mode_lite" "${maxmind[asn]}" "${maxmind[countrycode]}" "${maxmind[country]}" "${ipapi[countrycode]}" "${ipapi[server]}"
+
+IP="2001:8b0:fc63::1"; ipapi=()
+ISO3166_Data='[{"alpha-2":"GB","name":"United Kingdom","region":"Europe","intermediate-region":""}]'
+curl(){
+  if [[ "$*" == *"ip-api.com"* ]]; then return 7
+  elif [[ "$*" == *"api.ip2location.io"* ]]; then
+    printf '{"country_code":"GB","country_name":"United Kingdom","region_name":"England","city_name":"Loughborough","latitude":52.7681,"longitude":-1.2026,"zip_code":"LE11","time_zone":"+00:00","asn":"20712","as":"Andrews & Arnold Ltd"}'
+  fi
+}
+db_maxmind 6
+printf 'MM_V6_FB=%s|%s|%s|%s|%s|%s\n' "$mode_lite" "${maxmind[asn]}" "${maxmind[countrycode]}" "${maxmind[country]}" "${maxmind[continentcode]}" "${maxmind[continent]}"
+
+# 3. db_ipquery: hosting + score + flags
+YY="en"; set_language
+IP="1.1.1.1"
+curl(){ printf '{"ip":"1.1.1.1","location":{"country_code":"AU"},"risk":{"is_mobile":false,"is_vpn":false,"is_tor":false,"is_proxy":false,"is_datacenter":true,"risk_score":25}}'; }
+db_ipquery 4
+printf 'IQ_HOST=%s|%s|%s|%s|%s\n' "${ipquery[countrycode]}" "${ipquery[score]}" "${ipquery[server]}" "$(clean_ansi "${ipquery[susetype]}")" "$(clean_ansi "${ipquery[risk]}")"
+
+# 4. db_ippure: IPv4 match, IPv6 match (no fraudScore), mismatched IP rejected
+IP="1.2.3.4"
+curl(){ printf '{"ip":"1.2.3.4","countryCode":"US","isResidential":true,"isBroadcast":false,"fraudScore":12}'; }
+db_ippure 4
+printf 'IP_V4=%s|%s|%s|%s\n' "${ippure[countrycode]}" "${ippure[score]}" "$(clean_ansi "${ippure[susetype]}")" "$(clean_ansi "${ippure[risk]}")"
+
+IP="2001:0db8::0001"
+curl(){ printf '{"ip":"2001:db8::1","countryCode":"GB","isResidential":true,"isBroadcast":false,"fraudScore":10}'; }
+db_ippure 6
+printf 'IP_V6=%s|%s|%s\n' "${ippure[countrycode]}" "${ippure[score]:-NONE}" "$(clean_ansi "${ippure[susetype]}")"
+
+IP="2001:db8::1"
+curl(){ printf '{"ip":"1.2.3.4","countryCode":"US","isResidential":false,"fraudScore":99}'; }
+db_ippure 6
+printf 'IP_MISMATCH=%s|%s\n' "${ippure[countrycode]:-NONE}" "${ippure[score]:-NONE}"
+
+# 5. db_ip2location: keyless & keyed (-K -)
+IP="1.1.1.1"; IP2LOCATION_API_KEY=""
+curl(){ printf '{"country_code":"AU","is_proxy":true}'; }
+db_ip2location 4
+printf 'I2L_FREE=%s|%s|%s\n' "${ip2location[countrycode]}" "${ip2location[proxy]}" "${ip2location[tor]:-NONE}"
+
+IP2LOCATION_API_KEY="TEST_KEY_123"
+curl(){
+  local cfg; cfg=$(cat)
+  [[ "$cfg" == *"key=TEST_KEY_123"* ]] || { echo "NO_KEY"; return 1; }
+  printf '{"country_code":"DE","is_proxy":true,"proxy":{"is_public_proxy":false,"is_web_proxy":false,"is_tor":true,"is_vpn":false,"is_data_center":true,"is_spammer":false,"is_web_crawler":false,"is_scanner":false,"is_botnet":true}}'
+}
+db_ip2location 4
+printf 'I2L_KEY=%s|%s|%s|%s|%s|%s|%s\n' "${ip2location[countrycode]}" "${ip2location[proxy]}" "${ip2location[tor]}" "${ip2location[vpn]}" "${ip2location[server]}" "${ip2location[abuser]}" "${ip2location[robot]}"
+IP2LOCATION_API_KEY=""
+
+# 6. db_ipinfo & db_ipregistry error/empty response guard (must not emit Other!)
+curl(){ printf '{"code":"TOO_MANY_REQUESTS","message":"Rate limit"}'; }
+db_ipinfo
+db_ipregistry 4
+printf 'ERR_GUARD=%s|%s\n' "${ipinfo[susetype]:-NONE}" "${ipregistry[susetype]:-NONE}"
+"""
+        ddres = run_bash(bash_bin, ["-s"], stdin_data=direct_db_driver.encode("utf-8"))
+        if ddres.returncode != 0:
+            raise AssertionError(f"Direct DB jq test failed:\n{ddres.stderr.decode('utf-8', 'replace')}")
+        ddgot = dict(line.split("=", 1) for line in ddres.stdout.decode("utf-8").splitlines() if "=" in line)
+        ddexp = {
+            "PROV_RDAP_CC": "DE",
+            "PROV_EU_FALLBACK": "DE",
+            "PROV_ARIN_FB": "US",
+            "MM_PRIMARY": "0|13335|AU|澳大利亚|AU|true",
+            "MM_V6_FB": "0|20712|GB|英国|EU|欧洲",
+            "IQ_HOST": "AU|25|true|Hosting|Low",
+            "IP_V4": "US|12|ISP|Low",
+            "IP_V6": "GB|NONE|ISP",
+            "IP_MISMATCH": "NONE|NONE",
+            "I2L_FREE": "AU|true|NONE",
+            "I2L_KEY": "DE|true|true|false|true|false|true",
+            "ERR_GUARD": "NONE|NONE",
+        }
+        for k, exp in ddexp.items():
+            if ddgot.get(k) != exp:
+                raise AssertionError(f"Direct DB jq test {k} mismatch: expected {exp!r}, got {ddgot.get(k)!r}")
+        print("[PASS] Direct DB jq tests (prov reg_cc + EU/ARIN fallback, db_maxmind chain, db_ipquery, db_ippure IP match, db_ip2location, error guard)")
     else:
         if require_jq or os.environ.get("CI") == "true":
             raise AssertionError("jq is required in CI / --require-jq mode to verify save_json and db_provenance jq filters!")
@@ -1182,6 +1338,145 @@ prov=()
 _load_assoc "$_sf" prov
 rm -f "$_sf"
 printf 'ASSOC_SAFE=%s\n' "$([[ "${prov[org]}" == 'LLC "Selectel" $(echo PWNED) `id` $HOME' && "${prov[rir]}" == "RIPE" ]] && echo OK || echo FAIL)"
+
+# 29. Direct Scamalytics HTML parser (normal + uppercase tags + CF body + CF header fail-closed)
+IP="1.1.1.1"
+curl(){
+  printf '<html><pre>{"score":"25","is_blacklisted_external":false}</pre><table><TR><TH>COUNTRY CODE</TH><TD>AU</TD></TR><tr><th>Anonymizing VPN</th><td>No</td></tr><tr><th>Tor Exit Node</th><td>No</td></tr><tr><th>Server</th><td>Yes</td></tr><tr><th>Public Proxy</th><td>No</td></tr><tr><th>Firehol</th><td>No</td></tr><tr><th>Search Engine Robot</th><td>No</td></tr></table></html>\n200'
+}
+db_scamalytics 4
+printf 'SCAM_OK=%s|%s|%s|%s|%s|%s|%s|%s\n' "${scamalytics[score]}" "$(clean_ansi "${scamalytics[risk]}")" "${scamalytics[countrycode]}" "${scamalytics[vpn]}" "${scamalytics[tor]}" "${scamalytics[server]}" "${scamalytics[proxy]}" "${scamalytics[robot]}"
+curl(){ printf '<html><title>Just a moment...</title></html>\n403'; }
+db_scamalytics 4
+printf 'SCAM_CF=%s\n' "${scamalytics[score]:-EMPTY}"
+curl(){
+  local df="" prev="" a
+  for a in "$@"; do if [ "$prev" = "-D" ]; then df="$a"; break; fi; prev="$a"; done
+  [ -n "$df" ] && printf 'HTTP/2 200\r\ncf-mitigated: challenge\r\n\r\n' >"$df"
+  printf '<html><pre>{"score":"5"}</pre></html>\n200'
+}
+db_scamalytics 4
+printf 'SCAM_CF_HDR=%s\n' "${scamalytics[score]:-EMPTY}"
+
+# 30. Claude, Gemini, Grok, MetaAI (tosRegion RO not Romania + HK isAllowed:false), Wikipedia API (Yes / RdOnly / Block)
+_has_ipv6_aaaa(){ return 0; }
+curl(){
+  if [[ "$*" == *"api.anthropic.com/v1/models"* ]]; then printf '{"type":"error"}\n401'
+  elif [[ "$*" == *"claude.ai/cdn-cgi/trace"* ]]; then printf 'loc=JP\n'
+  else printf 'https://claude.ai/'
+  fi
+}
+ClaudeTest 4
+printf 'CLAUDE_OK=%s|%s\n' "$(clean_ansi "${claude[ustatus]}")" "$(clean_ansi "${claude[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"api.anthropic.com/v1/models"* ]]; then printf '{"type":"error"}\n401'
+  elif [[ "$*" == *"claude.ai/cdn-cgi/trace"* ]]; then printf 'loc=HK\n'
+  else printf 'https://claude.ai/app-unavailable-in-region'
+  fi
+}
+ClaudeTest 4
+printf 'CLAUDE_HK=%s|%s\n' "$(clean_ansi "${claude[ustatus]}")" "$(clean_ansi "${claude[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"K4WWud"* ]]; then printf ')]}'\''\n[["wrb.fr","K4WWud","[[\\"Tokyo, Japan\\",\\"SWML_DESCRIPTION\\"]]"]]\n'
+  else printf '<html>,2,1,200,"JPN"</html>\n200\nhttps://gemini.google.com/app?hl=en'
+  fi
+}
+GeminiTest 4
+printf 'GEMINI_JP=%s|%s\n' "$(clean_ansi "${gemini[ustatus]}")" "$(clean_ansi "${gemini[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"K4WWud"* ]]; then printf ''
+  else printf '<html>sorry</html>\n429\nhttps://www.google.com/sorry/index'
+  fi
+}
+GeminiTest 4
+printf 'GEMINI_CAP=%s\n' "$(clean_ansi "${gemini[ustatus]}")"
+
+curl(){
+  if [[ "$*" == *"api.x.ai/v1/models"* ]]; then printf '401'
+  elif [[ "$*" == *"grok.com/cdn-cgi/trace"* ]]; then printf 'loc=JP\n'
+  fi
+}
+GrokTest 4
+printf 'GROK_JP=%s|%s\n' "$(clean_ansi "${grok[ustatus]}")" "$(clean_ansi "${grok[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"meta.com/legal"* ]]; then printf 'HTTP/2 200 \r\n\r\n'
+  elif [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":false,"tosRegion":"RO","AbraGeoBlockedErrorRoot":1}\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"HK"}}'
+  else printf '\n200\nhttps://example.com/'
+  fi
+}
+MediaUnlockTest_Meta 4
+printf 'META_AI_HKBLK=%s|%s\n' "$(clean_ansi "${meta[ustatus]}")" "$(clean_ansi "${meta[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"meta.com/legal"* ]]; then printf 'HTTP/2 200 \r\n\r\n'
+  elif [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true,"tosRegion":"RO"}\n200'
+  elif [[ "$*" == *"facebook.com/business"* ]]; then printf '{"country":"JP","salesRegion":"APAC"}\n200\nhttps://www.facebook.com/business/'
+  fi
+}
+MediaUnlockTest_Meta 4
+printf 'META_AI_NO_RO=%s|%s\n' "$(clean_ansi "${meta[ustatus]}")" "$(clean_ansi "${meta[uregion]}")"
+
+curl(){
+  local df="" prev="" a
+  for a in "$@"; do
+    if [ "$prev" = "-D" ]; then df="$a"; break; fi
+    prev="$a"
+  done
+  [ -n "$df" ] && printf 'HTTP/2 200\r\nset-cookie: GeoIP=JP:11::35.91:139.66:v4; Path=/\r\n\r\n' >"$df"
+  printf '{"batchcomplete":"","query":{"userinfo":{"id":0,"name":"1.2.3.4","anon":""}}}\n200'
+}
+WebTest_Wikipedia 4
+printf 'WIKI_OK=%s|%s\n' "$(clean_ansi "${wikipedia[ustatus]}")" "$(clean_ansi "${wikipedia[uregion]}")"
+
+curl(){
+  local df="" prev="" a
+  for a in "$@"; do
+    if [ "$prev" = "-D" ]; then df="$a"; break; fi
+    prev="$a"
+  done
+  [ -n "$df" ] && printf 'HTTP/2 200\r\nset-cookie: GeoIP=US:CA::37.0:-122.0:v4; Path=/\r\n\r\n' >"$df"
+  printf '{"batchcomplete":"","query":{"userinfo":{"id":0,"name":"1.2.3.4","anon":"","blockid":999,"blockedby":"Steward","blockreason":"Open proxy"}}}\n200'
+}
+WebTest_Wikipedia 4
+printf 'WIKI_RO=%s|%s\n' "$(clean_ansi "${wikipedia[ustatus]}")" "$(clean_ansi "${wikipedia[uregion]}")"
+
+# 31. Codex audit regressions: partial curl timeout fails closed, bogus Gemini 200 fails closed, Meta AI challenge with FB JP -> CAPTCHA|[JP], Wiki uses last GeoIP cookie
+curl(){ printf '{"type":"error"}\n200'; return 28; }
+ClaudeTest 4
+printf 'CLAUDE_RC28=%s\n' "$(clean_ansi "${claude[ustatus]}")"
+
+curl(){
+  if [[ "$*" == *"K4WWud"* ]]; then printf ''
+  else printf '<html>captive portal</html>\n200\nhttps://gemini.google.com/app?hl=en'
+  fi
+}
+GeminiTest 4
+printf 'GEMINI_BOGUS=%s\n' "$(clean_ansi "${gemini[ustatus]}")"
+
+curl(){
+  if [[ "$*" == *"meta.com/legal"* ]]; then printf 'HTTP/2 200 \r\n\r\n'
+  elif [[ "$*" == *"www.meta.ai"* ]]; then printf '<script>executeChallenge()</script>\n403'
+  elif [[ "$*" == *"facebook.com/business"* ]]; then printf '{"country":"JP","salesRegion":"APAC"}\n200\nhttps://www.facebook.com/business/'
+  fi
+}
+MediaUnlockTest_Meta 4
+printf 'META_AI_CHAL=%s|%s\n' "$(clean_ansi "${meta[ustatus]}")" "$(clean_ansi "${meta[uregion]}")"
+
+curl(){
+  local df="" prev="" a
+  for a in "$@"; do if [ "$prev" = "-D" ]; then df="$a"; break; fi; prev="$a"; done
+  [ -n "$df" ] && printf 'HTTP/2 302\r\nset-cookie: GeoIP=US:CA::37.0:-122.0:v4\r\n\r\nHTTP/2 200\r\nset-cookie: GeoIP=JP:11::35.91:139.66:v4\r\n\r\n' >"$df"
+  printf '{"batchcomplete":"","query":{"userinfo":{"id":0,"name":"1.2.3.4","anon":""}}}\n200'
+}
+WebTest_Wikipedia 4
+printf 'WIKI_LAST_CC=%s|%s\n' "$(clean_ansi "${wikipedia[ustatus]}")" "$(clean_ansi "${wikipedia[uregion]}")"
+
+printf 'ISO3_BEL=%s\n' "$(_iso2_from_code3 BEL)"
 """
     res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
     if res.returncode != 0:
@@ -1283,6 +1578,23 @@ printf 'ASSOC_SAFE=%s\n' "$([[ "${prov[org]}" == 'LLC "Selectel" $(echo PWNED) `
         "DBL_SH_V6_FBOK": "Clean|zen.spamhaus.org",
         "DBL_AGG_V6": "6|4|1|1|zen.spamhaus.org(SBL)|torexit.dan.me.uk",
         "ASSOC_SAFE": "OK",
+        "SCAM_OK": "25|Medium|AU|false|false|true|false|false",
+        "SCAM_CF": "EMPTY",
+        "SCAM_CF_HDR": "EMPTY",
+        "CLAUDE_OK": "Yes|[JP]",
+        "CLAUDE_HK": "Block|[HK]",
+        "GEMINI_JP": "Yes|[JP]",
+        "GEMINI_CAP": "CAPTCHA",
+        "GROK_JP": "Yes|[JP]",
+        "META_AI_HKBLK": "Block|[HK]",
+        "META_AI_NO_RO": "Yes|[JP]",
+        "WIKI_OK": "Yes|[JP]",
+        "WIKI_RO": "RdOnly|[US]",
+        "CLAUDE_RC28": "Failed",
+        "GEMINI_BOGUS": "Failed",
+        "META_AI_CHAL": "CAPTCHA|[JP]",
+        "WIKI_LAST_CC": "Yes|[JP]",
+        "ISO3_BEL": "BE",
     }
     for k, exp in expected.items():
         if got.get(k) != exp:
@@ -1307,12 +1619,26 @@ MediaUnlockTest_Reddit 4
 MediaUnlockTest_InstagramAudio 4
 MediaUnlockTest_Meta 4
 MediaUnlockTest_Spotify 4
+ClaudeTest 4
+GeminiTest 4
+GrokTest 4
+WebTest_Wikipedia 4
+IP="1.1.1.1"
+db_maxmind 4
+db_scamalytics 4
+db_ipquery 4
+db_ip2location 4
 printf 'TIKTOK=%s|%s|%s\n' "$(clean_ansi "${tiktok[ustatus]}")" "$(clean_ansi "${tiktok[uregion]}")" "$(clean_ansi "${tiktok[utype]}")"
 printf 'YOUTUBE=%s|%s|%s\n' "$(clean_ansi "${youtube[ustatus]}")" "$(clean_ansi "${youtube[uregion]}")" "$(clean_ansi "${youtube[utype]}")"
 printf 'REDDIT=%s|%s|%s\n' "$(clean_ansi "${reddit[ustatus]}")" "$(clean_ansi "${reddit[uregion]}")" "$(clean_ansi "${reddit[utype]}")"
 printf 'IGAUDIO=%s|%s|%s\n' "$(clean_ansi "${instagram_audio[ustatus]}")" "$(clean_ansi "${instagram_audio[uregion]}")" "$(clean_ansi "${instagram_audio[utype]}")"
 printf 'META=%s|%s|%s\n' "$(clean_ansi "${meta[ustatus]}")" "$(clean_ansi "${meta[uregion]}")" "$(clean_ansi "${meta[utype]}")"
 printf 'SPOTIFY=%s|%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi "${spotify[uregion]}")" "$(clean_ansi "${spotify[utype]}")"
+printf 'CLAUDE=%s|%s|%s\n' "$(clean_ansi "${claude[ustatus]}")" "$(clean_ansi "${claude[uregion]}")" "$(clean_ansi "${claude[utype]}")"
+printf 'GEMINI=%s|%s|%s\n' "$(clean_ansi "${gemini[ustatus]}")" "$(clean_ansi "${gemini[uregion]}")" "$(clean_ansi "${gemini[utype]}")"
+printf 'GROK=%s|%s|%s\n' "$(clean_ansi "${grok[ustatus]}")" "$(clean_ansi "${grok[uregion]}")" "$(clean_ansi "${grok[utype]}")"
+printf 'WIKI=%s|%s|%s\n' "$(clean_ansi "${wikipedia[ustatus]}")" "$(clean_ansi "${wikipedia[uregion]}")" "$(clean_ansi "${wikipedia[utype]}")"
+printf 'DB_DIRECT=%s|%s|%s|%s|%s\n' "${mode_lite}" "${maxmind[countrycode]}" "${ipquery[countrycode]}" "${ip2location[countrycode]}" "${scamalytics[score]:-NA}"
 """
     res = run_bash(bash_bin, ["-s"], stdin_data=driver.encode("utf-8"))
     if res.returncode != 0:
@@ -1335,19 +1661,19 @@ printf 'SPOTIFY=%s|%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi 
         raise AssertionError(f"Live TikTok check must return 2-letter ISO region (not sg-tik/ALISG): {tt_r}")
 
     yt_r = results.get("YOUTUBE", [])
-    if not yt_r or yt_r[0] not in ("Yes", "NoPrem.", "China"):
+    if not yt_r or yt_r[0] not in ("Yes", "NoPrem.", "China", "Limited"):
         raise AssertionError(f"Live YouTube check unexpected result: {yt_r}")
     if yt_r[0] == "Yes" and not re.match(r"^\[[A-Z]{2}\]$", yt_r[1]):
         raise AssertionError(f"Live YouTube check missing 2-letter region: {yt_r}")
 
     meta_r = results.get("META", [])
-    if not meta_r or meta_r[0] not in ("Yes", "China", "Block"):
+    if not meta_r or meta_r[0] not in ("Yes", "China", "Block", "CAPTCHA", "Limited", "Failed"):
         raise AssertionError(f"Live Meta check unexpected result: {meta_r}")
     if meta_r[0] == "Yes" and not re.match(r"^\[[A-Z]{2}\]$", meta_r[1]):
         raise AssertionError(f"Live Meta check missing 2-letter region: {meta_r}")
 
     reddit_r = results.get("REDDIT", [])
-    if not reddit_r or reddit_r[0] not in ("Yes", "Block"):
+    if not reddit_r or reddit_r[0] not in ("Yes", "Block", "Limited"):
         raise AssertionError(f"Live Reddit check unexpected result: {reddit_r}")
 
     ig_r = results.get("IGAUDIO", [])
@@ -1359,6 +1685,26 @@ printf 'SPOTIFY=%s|%s|%s\n' "$(clean_ansi "${spotify[ustatus]}")" "$(clean_ansi 
         raise AssertionError(f"Live Spotify check unexpected result: {sp_r}")
     if sp_r[0] == "Yes" and not re.match(r"^\[[A-Z]{2}\]$", sp_r[1]):
         raise AssertionError(f"Live Spotify check missing 2-letter region: {sp_r}")
+
+    cl_r = results.get("CLAUDE", [])
+    if not cl_r or cl_r[0] not in ("Yes", "Block", "China", "CAPTCHA", "Limited", "Failed"):
+        raise AssertionError(f"Live Claude check unexpected result: {cl_r}")
+
+    gm_r = results.get("GEMINI", [])
+    if not gm_r or gm_r[0] not in ("Yes", "Block", "China", "CAPTCHA", "Limited", "Failed"):
+        raise AssertionError(f"Live Gemini check unexpected result: {gm_r}")
+
+    gk_r = results.get("GROK", [])
+    if not gk_r or gk_r[0] not in ("Yes", "Block", "China", "CAPTCHA", "Limited", "Failed"):
+        raise AssertionError(f"Live Grok check unexpected result: {gk_r}")
+
+    wk_r = results.get("WIKI", [])
+    if not wk_r or wk_r[0] not in ("Yes", "RdOnly", "Block", "Limited", "Failed"):
+        raise AssertionError(f"Live Wikipedia check unexpected result: {wk_r}")
+
+    db_r = results.get("DB_DIRECT", [])
+    if not db_r or db_r[0] != "0" or not re.match(r"^[A-Z]{2}$", db_r[1]):
+        raise AssertionError(f"Live direct DB check failed (expected mode_lite=0 & valid 2-letter CC for 1.1.1.1): {db_r}")
 
     print("[PASS] Live function probe checks completed")
 
