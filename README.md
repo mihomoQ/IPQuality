@@ -18,11 +18,11 @@ bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh)
 
 | 板块 | 内容 |
 | :--- | :--- |
-| **一、基础信息** | 全直连地理/ASN（`ip-api` / `IP2Location` / `IPQuery`）、5 大 RIR RDAP + RIPEstat 注册地与租赁标识（IPXO 等）、SWIP 差异高亮、Google Maps 坐标 |
-| **二、IP 类型属性** | `IPinfo`、`ipregistry`、`ProxyCheck`、`IPPure`、`IPQuery` 全直连交叉判断 |
-| **三、风险评分** | `Scamalytics`、`ProxyCheck`、`IPQuery`、`IPPure` 全直连 0–100 风险分 |
-| **四、风险因子** | 7 家免中转直连库（`IP2Location`、`ip-api`、`ipregistry`、`IPQuery`、`Scamalytics`、`IPinfo`、`ProxyCheck`）交叉核验地区漂移、代理、Tor、VPN、机房、滥用与机器人 |
-| **五、流媒体 / 社交 / AI** | 7×2 双栏：`TikTok`、`Disney+`、`Netflix`、`YouTube`、`AmazonPV`、`Spotify`、`Wiki`、`ChatGPT`、`Claude`、`Gemini`、`Grok`、`Meta`、`IGAudio`、`Reddit` |
+| **一、基础信息** | MaxMind 地理/ASN、5 大 RIR RDAP 网段归属与租赁标识（IPXO 等）、SWIP 差异高亮、Google Maps 坐标 |
+| **二、IP 类型属性** | `IPinfo`、`ipregistry`、`ipapi`、`IP2Location`、`AbuseIPDB`（使用类型 / 公司类型） |
+| **三、风险评分** | `IP2Location`、`Scamalytics`、`ipapi`、`AbuseIPDB`、`ProxyCheck`（0–100 风险分） |
+| **四、风险因子** | 7 家权威库交叉核验地区漂移、代理、Tor、VPN、机房、滥用与机器人 |
+| **五、流媒体 / 社交 / AI** | 7×2 宽表：`TikTok`、`Disney+`、`Netflix`、`YouTube`、`AmazonPV`、`Spotify`、`IGAudio`、`ChatGPT`、`Claude`、`Gemini`、`MetaAI`、`Grok`、`Reddit`、`Wikipedia` |
 | **六、邮局与黑名单** | 11 家主流邮局并发 25 端口 ESMTP 三态检测（`+` 可用 / `!` 拒收 / `-` 不可达），支持 **51 个活跃 IPv4** 与 **7 个原生 IPv6** DNSBL（含 Spamhaus 权威直查与命中列表） |
 
 ## 常用参数
@@ -40,7 +40,6 @@ bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh)
 | `-S` | 跳过邮局连通性与 DNSBL 检测 |
 | `-j` / `-o <file>` | 输出 JSON 或导出结果到文件（`.ansi` / `.json` / 纯文本） |
 | `PROXYCHECK_API_KEY` | 可选环境变量，使用个人 ProxyCheck Key 提升日查询额度 |
-| `IP2LOCATION_API_KEY` | 可选环境变量，使用个人 IP2Location.io Key 解锁更细代理因子 |
 
 ## 致谢与协议
 
