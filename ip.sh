@@ -1755,6 +1755,7 @@ return
 fi
 pub_ans=$(dig +time=1 +tries=1 @1.1.1.1 "$probe" 2>/dev/null|sed -n 's/.*ANSWER: \([0-9]*\).*/\1/p'|head -n 1)
 [ -z "$pub_ans" ]&&pub_ans=$(dig +time=1 +tries=1 @8.8.8.8 "$probe" 2>/dev/null|sed -n 's/.*ANSWER: \([0-9]*\).*/\1/p'|head -n 1)
+[ -z "$pub_ans" ]&&pub_ans=$(dig +time=1 +tries=1 @2606:4700:4700::1111 "$probe" 2>/dev/null|sed -n 's/.*ANSWER: \([0-9]*\).*/\1/p'|head -n 1)
 if [ -z "$pub_ans" ]||[ "$pub_ans" != "0" ];then
 echo 1
 else
@@ -2216,7 +2217,7 @@ dual_ipv6=$(dig AAAA +time=2 +tries=1 reddit.com +short 2>/dev/null|grep -m1 ':'
 if [ -n "$dual_ipv6" ];then
 resolve_opt="--resolve www.reddit.com:443:[$dual_ipv6]"
 else
-reddit[ustatus]="${smedia[bad]}"
+reddit[ustatus]="${smedia[v4only]}"
 reddit[uregion]="${smedia[nodata]}"
 reddit[utype]="${smedia[nodata]}"
 return
@@ -2225,7 +2226,7 @@ fi
 resp=$(curl $CurlARG -$1 -sL --http2 --tlsv1.3 --tls-max 1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat" 2>/dev/null)
 http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
 html=$(printf '%s' "$resp"|sed '$d')
-if [ -z "$http_code" ]||[ "$http_code" = "000" ];then
+if [ "$http_code" != "200" ]&&[ "$http_code" != "451" ];then
 resp=$(curl $CurlARG -$1 -sL --http2 --tlsv1.3 --user-agent "$UA_Browser" -H 'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' -H 'Accept-Language: en-US,en;q=0.9' --compressed --max-time 10 $resolve_opt --write-out '\n%{http_code}' "https://www.reddit.com/svc/shreddit/reddit-chat" 2>/dev/null)
 http_code=$(printf '%s' "$resp"|tail -n 1|tr -d '\r')
 html=$(printf '%s' "$resp"|sed '$d')
@@ -2551,7 +2552,7 @@ elif [ "$ai_chal" -eq 1 ];then
 metaai[ustatus]="${smedia[captcha]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="${smedia[nodata]}"
-elif [[ "$cc" =~ ^(HK|MO|RU|BY|IR|KP|SY|CU)$ ]]||[ "$allowed" = "false" ]||[ "$ai_geoblk" -eq 1 ];then
+elif [[ "$cc" =~ ^(RU|BY|IR|KP|SY|CU)$ ]]||[ "$allowed" = "false" ]||[ "$ai_geoblk" -eq 1 ];then
 metaai[ustatus]="${smedia[no]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="${smedia[nodata]}"
@@ -2591,7 +2592,7 @@ local result2=$(Check_DNS_3 "claude.ai")
 local result3=$(Check_DNS_1 "api.anthropic.com")
 local result4=$(Check_DNS_3 "api.anthropic.com")
 local resultunlocktype=$(Get_Unlock_Type $result1 $result2 $result3 $result4)
-local hdr_f="" api_resp="" api_rc=0 api_code="" cf_chal=0 web_url="" cc=""
+local hdr_f="" api_resp="" api_rc=0 api_code="" api_body="" cf_chal=0 web_url="" cc=""
 _init_work_root && hdr_f=$(mktemp "${_WORK_ROOT}/XXXXXX" 2>/dev/null) || hdr_f=$(mktemp)
 api_resp=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sS -D "$hdr_f" --max-time 8 -w '\n%{http_code}' "https://api.anthropic.com/v1/models" 2>/dev/null) || api_rc=$?
 if [ -s "$hdr_f" ]&&grep -qi '^cf-mitigated:[[:space:]]*challenge' "$hdr_f";then cf_chal=1; fi
@@ -2607,6 +2608,7 @@ claude[utype]="${smedia[nodata]}"
 return
 fi
 api_code=$(printf '%s' "$api_resp"|tail -n 1|tr -d '\r')
+api_body=$(printf '%s' "$api_resp"|sed '$d')
 web_url=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL -o /dev/null --max-time 8 -w '%{url_effective}' "https://claude.ai/" 2>/dev/null||true)
 cc=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sS --max-time 6 "https://claude.ai/cdn-cgi/trace" 2>/dev/null|awk -F= '/^loc=/{gsub(/\r/,"",$2); print toupper($2); exit}')
 local reg_cell="${smedia[nodata]}"
@@ -2631,7 +2633,7 @@ elif [ "$api_code" = "403" ]||[ "$api_code" = "451" ];then
 claude[ustatus]="${smedia[no]}"
 claude[uregion]="$reg_cell"
 claude[utype]="${smedia[nodata]}"
-elif [[ "$api_code" =~ ^(200|400|401|405)$ ]];then
+elif [[ "$api_code" =~ ^(400|401|405)$ ]]||{ [ "$api_code" = "200" ]&&grep -qE '"(data|object|type|error)"' <<<"$api_body"; };then
 claude[ustatus]="${smedia[yes]}"
 claude[uregion]="$reg_cell"
 claude[utype]="$resultunlocktype"
@@ -2695,6 +2697,12 @@ fi
 fi
 [ -n "$geo_text" ]&&cc=$(_iso2_from_name "$geo_text")
 [ -z "$cc" ]&&[ -n "$iso3_code" ]&&cc=$(_iso2_from_code3 "$iso3_code")
+if [ -z "$cc" ]&&[ "$page_code" = "200" ]&&grep -qiE 'BardChatUi|gemini\.google\.com|WIZ_global_data' <<<"$page_body";then
+local search_html search_loc
+search_html=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL --max-time 6 -H "Accept-Language: en-US,en;q=0.9" -b "$gcookie" "https://www.google.com/?hl=en" 2>/dev/null||true)
+search_loc=$(printf '%s\n' "$search_html"|sed -n 's/.*class="[^"]*O3yKUb[^"]*"[^>]*>[[:space:]]*\([^<]*\)[[:space:]]*<.*/\1/p'|head -n 1||true)
+[ -n "$search_loc" ]&&cc=$(_iso2_from_name "$search_loc")
+fi
 cc="${cc^^}"
 local reg_cell="${smedia[nodata]}"
 if [ "$cc" = "CN" ];then
@@ -2710,7 +2718,7 @@ elif [[ "$final_url" == *"google.com/sorry"* ]]||[[ "$rpc_resp" == *"google.com/
 gemini[ustatus]="${smedia[captcha]}"
 gemini[uregion]="$reg_cell"
 gemini[utype]="${smedia[nodata]}"
-elif [[ "$final_url" =~ (/faq|unavailable|support\.google\.com) ]]||[ "$page_code" = "403" ]||[ "$page_code" = "451" ]||[[ "$cc" =~ ^(HK|MO|RU|BY|IR|KP|SY|CU)$ ]];then
+elif [[ "$final_url" =~ (/faq|unavailable|support\.google\.com) ]]||[ "$page_code" = "403" ]||[ "$page_code" = "451" ]||[[ "$cc" =~ ^(RU|BY|IR|KP|SY|CU)$ ]];then
 gemini[ustatus]="${smedia[no]}"
 gemini[uregion]="$reg_cell"
 gemini[utype]="${smedia[nodata]}"
@@ -2777,7 +2785,7 @@ elif [ "$cf_chal" -eq 1 ];then
 grok[ustatus]="${smedia[captcha]}"
 grok[uregion]="$reg_cell"
 grok[utype]="${smedia[nodata]}"
-elif [[ "$cc" =~ ^(RU|BY|IR|KP|SY|CU)$ ]]||[ "$http_code" = "403" ]||[ "$http_code" = "451" ];then
+elif [ "$http_code" = "403" ]||[ "$http_code" = "451" ];then
 grok[ustatus]="${smedia[no]}"
 grok[uregion]="$reg_cell"
 grok[utype]="${smedia[nodata]}"
@@ -2838,7 +2846,19 @@ reg_cell="  $Font_Red[CN]$Font_Green   "
 elif [[ "$reg" =~ ^[A-Z]{2}$ ]];then
 reg_cell="  [$reg]   "
 fi
-if [ "$code" = "403" ]||[ "$code" = "451" ];then
+if [ "$code" = "403" ];then
+local home_code=""
+home_code=$(curl $CurlARG -$1 -sSL -o /dev/null --max-time 8 -A "IPQuality/1.0 (https://github.com/mihomoQ/IPQuality)" -w '%{http_code}' "https://zh.wikipedia.org/" 2>/dev/null|tr -d '\r'||true)
+if [ "$home_code" = "200" ];then
+wikipedia[ustatus]="${smedia[readonly]}"
+wikipedia[uregion]="$reg_cell"
+wikipedia[utype]="$resultunlocktype"
+else
+wikipedia[ustatus]="${smedia[no]}"
+wikipedia[uregion]="$reg_cell"
+wikipedia[utype]="${smedia[nodata]}"
+fi
+elif [ "$code" = "451" ];then
 wikipedia[ustatus]="${smedia[no]}"
 wikipedia[uregion]="$reg_cell"
 wikipedia[utype]="${smedia[nodata]}"
@@ -3752,7 +3772,7 @@ printf '%*s%b%s%b%*s' "$left" "" "$color" "$plain" "$Font_Suffix" "$right" ""
 show_media(){
 local _nd="${smedia[nodata]}"
 echo -ne "\r${smedia[title]}\n"
-echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok   Disney+  Netflix  Youtube AmazonPV  Spotify  IGAudio $Font_Suffix\n"
+echo -ne "\r$Font_Cyan${smedia[meida]}$Font_I TikTok   Disney+  Netflix  YouTube AmazonPV  Spotify  IGAudio $Font_Suffix\n"
 echo -ne "\r$Font_Cyan${smedia[status]}${tiktok[ustatus]:-$_nd}${disney[ustatus]:-$_nd}${netflix[ustatus]:-$_nd}${youtube[ustatus]:-$_nd}${amazon[ustatus]:-$_nd}${spotify[ustatus]:-$_nd}${instagram_audio[ustatus]:-$_nd}$Font_Suffix\n"
 echo -ne "\r$Font_Cyan${smedia[region]}$(_fmt_media_cell_reg "${tiktok[uregion]}" "${tiktok[ustatus]}")$(_fmt_media_cell_reg "${disney[uregion]}" "${disney[ustatus]}")$(_fmt_media_cell_reg "${netflix[uregion]}" "${netflix[ustatus]}")$(_fmt_media_cell_reg "${youtube[uregion]}" "${youtube[ustatus]}")$(_fmt_media_cell_reg "${amazon[uregion]}" "${amazon[ustatus]}")$(_fmt_media_cell_reg "${spotify[uregion]}" "${spotify[ustatus]}")$(_fmt_media_cell_reg "${instagram_audio[uregion]}" "${instagram_audio[ustatus]}")$Font_Suffix\n"
 echo -ne "\r$Font_Cyan${smedia[type]}${tiktok[utype]:-$_nd}${disney[utype]:-$_nd}${netflix[utype]:-$_nd}${youtube[utype]:-$_nd}${amazon[utype]:-$_nd}${spotify[utype]:-$_nd}${instagram_audio[utype]:-$_nd}$Font_Suffix\n"

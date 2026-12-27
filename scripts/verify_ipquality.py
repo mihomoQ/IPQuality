@@ -324,7 +324,7 @@ show_media
         svc_rows = [l for l in plain.splitlines() if l.startswith(svc_prefix)]
         if len(svc_rows) != 2:
             raise AssertionError(f"Expected 2 horizontal 7-column service rows ({lang}), got {len(svc_rows)}: {svc_rows!r}")
-        for token in ("TikTok", "Disney+", "Netflix", "Youtube", "AmazonPV", "Spotify", "IGAudio", "ChatGPT", "Claude", "Gemini", "MetaAI", "Grok", "Reddit", "Wikipedia", "[ALISG]"):
+        for token in ("TikTok", "Disney+", "Netflix", "YouTube", "AmazonPV", "Spotify", "IGAudio", "ChatGPT", "Claude", "Gemini", "MetaAI", "Grok", "Reddit", "Wikipedia", "[ALISG]"):
             if token not in plain:
                 raise AssertionError(f"Missing token {token} in show_media ({lang})")
         print(f"[PASS] 7x2 Layout & red [CN] + [ALISG] + type badges check ({lang}, max width={max(display_width(l) for l in lines)}/72):")
@@ -921,6 +921,18 @@ curl(){ printf 'Whoa there, pardner!\n200'; return 0; }
 MediaUnlockTest_Reddit 4
 printf 'RD_200BLK=%s\n' "$(clean_ansi "${reddit[ustatus]}")"
 
+curl(){
+  if [[ "$*" == *"--tls-max 1.3"* ]]; then printf 'Forbidden\n403'
+  else printf '<div country="SG">ok</div>\n200'
+  fi
+}
+MediaUnlockTest_Reddit 4
+printf 'RD_403_RECOVER=%s|%s\n' "$(clean_ansi "${reddit[ustatus]}")" "$(clean_ansi "${reddit[uregion]}")"
+
+dig(){ :; }
+MediaUnlockTest_Reddit 6
+printf 'RD_V6_NOAAAA=%s\n' "$(clean_ansi "${reddit[ustatus]}")"
+
 # 20. MetaAI (upstream www.meta.ai + instagram.com): isAllowed true+IG JP, isAllowed false+HK, IG CN->China, KadabraRootContainer 200, tosRegion RO ignored, tosRegion US fallback, executeChallenge->CAPTCHA, rc=28->Failed
 _has_ipv6_aaaa(){ return 0; }
 curl(){
@@ -930,6 +942,14 @@ curl(){
 }
 MetaAITest 4
 printf 'METAAI_JP=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true,"tosRegion":"RO"}\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"HK"}}'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_HK_OPEN=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
 
 curl(){
   if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":false,"tosRegion":"RO","AbraGeoBlockedErrorRoot":1}\n200'
@@ -1037,12 +1057,38 @@ ClaudeTest 4
 printf 'CLAUDE_RC28=%s\n' "$(clean_ansi "${claude[ustatus]}")"
 
 curl(){
+  if [[ "$*" == *"api.anthropic.com/v1/models"* ]]; then printf '<html>captive portal</html>\n200'
+  elif [[ "$*" == *"claude.ai/cdn-cgi/trace"* ]]; then printf 'loc=US\n'
+  else printf 'https://claude.ai/'
+  fi
+}
+ClaudeTest 4
+printf 'CLAUDE_BOGUS200=%s\n' "$(clean_ansi "${claude[ustatus]}")"
+
+curl(){
   if [[ "$*" == *"K4WWud"* ]]; then printf ')]}'\''\n[["wrb.fr","K4WWud","[[\\"Tokyo, Japan\\",\\"SWML_DESCRIPTION\\"]]"]]\n'
   else printf '<html>,2,1,200,"JPN"</html>\n200\nhttps://gemini.google.com/app?hl=en'
   fi
 }
 GeminiTest 4
 printf 'GEMINI_JP=%s|%s\n' "$(clean_ansi "${gemini[ustatus]}")" "$(clean_ansi "${gemini[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"K4WWud"* ]]; then printf ')]}'\''\n[["wrb.fr","K4WWud","[[\\"Hong Kong\\",\\"SWML_DESCRIPTION\\"]]"]]\n'
+  else printf '<html>,2,1,200,"HKG"</html>\n200\nhttps://gemini.google.com/app?hl=en'
+  fi
+}
+GeminiTest 4
+printf 'GEMINI_HK_OPEN=%s|%s\n' "$(clean_ansi "${gemini[ustatus]}")" "$(clean_ansi "${gemini[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"K4WWud"* ]]; then printf ''
+  elif [[ "$*" == *"www.google.com/?hl=en"* ]]; then printf '<span class="O3yKUb">Hong Kong</span>'
+  else printf '<html>WIZ_global_data</html>\n200\nhttps://gemini.google.com/app?hl=en'
+  fi
+}
+GeminiTest 4
+printf 'GEMINI_SEARCH_FB=%s|%s\n' "$(clean_ansi "${gemini[ustatus]}")" "$(clean_ansi "${gemini[uregion]}")"
 
 curl(){
   if [[ "$*" == *"K4WWud"* ]]; then printf ''
@@ -1085,6 +1131,32 @@ curl(){
 }
 WebTest_Wikipedia 4
 printf 'WIKI_RO=%s|%s\n' "$(clean_ansi "${wikipedia[ustatus]}")" "$(clean_ansi "${wikipedia[uregion]}")"
+
+curl(){
+  local df="" prev="" a
+  for a in "$@"; do if [ "$prev" = "-D" ]; then df="$a"; break; fi; prev="$a"; done
+  if [[ "$*" == *"api.php"* ]]; then
+    [ -n "$df" ] && printf 'HTTP/2 403\r\nset-cookie: GeoIP=SG:01::1.2:103.8:v4\r\n\r\n' >"$df"
+    printf 'Forbidden\n403'
+  else
+    printf '200'
+  fi
+}
+WebTest_Wikipedia 4
+printf 'WIKI_403_RO=%s|%s\n' "$(clean_ansi "${wikipedia[ustatus]}")" "$(clean_ansi "${wikipedia[uregion]}")"
+
+curl(){
+  local df="" prev="" a
+  for a in "$@"; do if [ "$prev" = "-D" ]; then df="$a"; break; fi; prev="$a"; done
+  if [[ "$*" == *"api.php"* ]]; then
+    [ -n "$df" ] && printf 'HTTP/2 403\r\nset-cookie: GeoIP=CN:11::39.9:116.4:v4\r\n\r\n' >"$df"
+    printf 'Forbidden\n403'
+  else
+    printf '403'
+  fi
+}
+WebTest_Wikipedia 4
+printf 'WIKI_403_BLK=%s|%s\n' "$(clean_ansi "${wikipedia[ustatus]}")" "$(clean_ansi "${wikipedia[uregion]}")"
 printf 'ISO3_BEL=%s\n' "$(_iso2_from_code3 BEL)"
 
 # 26. Batch A regressions: ChatGPT favicon 000 stays Block & empty trace doesn't emit [], AmazonPV isServiceRestricted, YouTube GL + sorry, Reddit 451/429
@@ -1290,7 +1362,10 @@ printf 'ASSOC_SAFE=%s\n' "$([[ "${prov[org]}" == 'LLC "Selectel" $(echo PWNED) `
         "RD_FALLBACK": "Yes|[JP]",
         "RD_BLOCK": "Block",
         "RD_200BLK": "Block",
+        "RD_403_RECOVER": "Yes|[SG]",
+        "RD_V6_NOAAAA": "v4Only",
         "METAAI_JP": "Yes|[JP]",
+        "METAAI_HK_OPEN": "Yes|[HK]",
         "METAAI_HK": "Block|[HK]",
         "METAAI_CN": "China|[CN]|RED",
         "METAAI_TOS_US": "Yes|[US]",
@@ -1311,12 +1386,17 @@ printf 'ASSOC_SAFE=%s\n' "$([[ "${prov[org]}" == 'LLC "Selectel" $(echo PWNED) `
         "CLAUDE_OK": "Yes|[JP]",
         "CLAUDE_HK": "Block|[HK]",
         "CLAUDE_RC28": "Failed",
+        "CLAUDE_BOGUS200": "Failed",
         "GEMINI_JP": "Yes|[JP]",
+        "GEMINI_HK_OPEN": "Yes|[HK]",
+        "GEMINI_SEARCH_FB": "Yes|[HK]",
         "GEMINI_BOGUS": "Failed",
         "GEMINI_CAP": "CAPTCHA",
         "GROK_JP": "Yes|[JP]",
         "WIKI_OK": "Yes|[JP]",
         "WIKI_RO": "RdOnly|[US]",
+        "WIKI_403_RO": "RdOnly|[SG]",
+        "WIKI_403_BLK": "Block|[CN]",
         "ISO3_BEL": "BE",
         "GPT_FAV000": "Block|",
         "AMZ_RESTRICT": "Block|[RU]",
