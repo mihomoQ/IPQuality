@@ -781,9 +781,59 @@ MediaUnlockTest_PrimeVideo_Region 6
 printf 'AMZ_V6_DNS64_TIMEOUT=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
 
 # 6d. AmazonPV IPv6 with DNS64 working -> Yes|[US]
-curl(){ printf '{"currentTerritory":"US"}'; return 0; }
+curl(){ printf '{"currentTerritory":"US"}\n200\nhttps://www.primevideo.com/'; return 0; }
 MediaUnlockTest_PrimeVideo_Region 6
 printf 'AMZ_V6_DNS64_OK=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
+
+# 6d2. AmazonPV hardened classification: 503 empty, 503 with stale territory, DVWebNode ATVServiceRestricted, URL ServiceRestricted, CAPTCHA body, WAF header 202, 429, 200 unknown, 200 maintenance, offsite captive portal
+curl(){ printf 'Service Unavailable\n503\nhttps://www.primevideo.com/'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_503_EMPTY=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
+
+curl(){ printf '{"currentTerritory":"US"}\n503\nhttps://www.primevideo.com/'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_503_TERR=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
+
+curl(){ printf '{"currentTerritory":"US","pageType":"ATVServiceRestricted"}\n200\nhttps://www.primevideo.com/'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_DV_RESTRICT=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
+
+curl(){ printf '{"currentTerritory":"DE"}\n200\nhttps://www.primevideo.com/region/eu/ServiceRestricted?ref=foo'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_URL_RESTRICT=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
+
+curl(){ printf '<form action="/errors/validateCaptcha">Type the characters you see</form>\n200\nhttps://www.primevideo.com/errors/validateCaptcha'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_CAPTCHA=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+
+curl(){
+  local df="" prev="" a
+  for a in "$@"; do if [ "$prev" = "-D" ]; then df="$a"; break; fi; prev="$a"; done
+  [ -n "$df" ] && printf 'HTTP/2 202\r\nX-Amzn-Waf-Action: Challenge\r\n\r\n' >"$df"
+  printf '<html>challenge</html>\n202\nhttps://www.primevideo.com/'
+}
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_WAF_HDR=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+
+curl(){ printf 'Too Many Requests\n429\nhttps://www.primevideo.com/'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_429=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+
+curl(){ printf '<html>unexpected splash page</html>\n200\nhttps://www.primevideo.com/'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_200_UNKNOWN=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+
+curl(){ printf '{"currentTerritory":"US"} Website Temporarily Unavailable\n200\nhttps://www.primevideo.com/'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_200_MAINT=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
+
+curl(){ printf '{"currentTerritory":"US"}\n200\nhttps://portal.example.com/login'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_OFFSITE=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
+
+curl(){ printf '{"currentTerritory":"US"}\n200\nhttps://www.amazon.com.example.org/login'; return 0; }
+MediaUnlockTest_PrimeVideo_Region 4
+printf 'AMZ_SPOOF_HOST=%s\n' "$(clean_ansi "${amazon[ustatus]}")"
 
 # 6e. TikTok IPv6 no AAAA (curl rc=6) -> v4Only
 curl(){ echo "curl: (6) Could not resolve host: www.tiktok.com"; return 6; }
@@ -869,11 +919,11 @@ MediaUnlockTest_DisneyPlus 4
 printf 'DP_403=%s\n' "$(clean_ansi "${disney[ustatus]}")"
 
 # 16. AmazonPV CN -> China|[CN]|RED (not Yes|[CN]!), RU/IR embargo -> Block|[IR]
-curl(){ printf '{"currentTerritory":"CN"}'; return 0; }
+curl(){ printf '{"currentTerritory":"CN"}\n200\nhttps://www.primevideo.com/'; return 0; }
 MediaUnlockTest_PrimeVideo_Region 4
 printf 'AMZ_CN=%s|%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")" "$([[ "${amazon[uregion]}" == *"$Font_Red[CN]"* ]] && echo RED || echo NORED)"
 
-curl(){ printf '{"currentTerritory":"IR"}'; return 0; }
+curl(){ printf '{"currentTerritory":"IR"}\n200\nhttps://www.primevideo.com/'; return 0; }
 MediaUnlockTest_PrimeVideo_Region 4
 printf 'AMZ_IR=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
 
@@ -994,6 +1044,63 @@ printf 'METAAI_CHAL=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi 
 curl(){ printf '<html>ok</html>\n200'; return 28; }
 MetaAITest 4
 printf 'METAAI_RC28=%s\n' "$(clean_ansi "${metaai[ustatus]}")"
+
+# 20b. MetaAI hardened classification: explicit allow beats aux IG CN, LOGIN_REQUIRED->Limited, non-200 isAllowed:true rejected, 503->Failed, GEO_RESTRICTED->Block
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true,"blockReason":null,"tosRegion":"US"}\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"CN"}}'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_ALLOW_VS_IG_CN=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true,"blockReason":null,"tosRegion":"ROW"}\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"CN"}}'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_ALLOW_RO_VS_IG_CN=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":false,"blockReason":"LOGIN_REQUIRED","tosRegion":"RO"}\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"US"}}'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_LOGIN=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":false,"blockReason":"LOGIN_REQUIRED","tosRegion":"US"}\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"CN"}}'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_LOGIN_VS_IG_CN=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true}\n403'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"US"}}'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_403_STALE_ALLOW=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true}\n503'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"CN"}}'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_503_IG_CN=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":false,"blockReason":"GEO_RESTRICTED"}\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"HK"}}'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_GEOBLK_REASON=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
 
 # 21. IGAudio: CN + mute=false -> China|[CN]|RED (CN priority), login-page DE does not pollute 2nd valid post JP
 curl(){ printf '{"PolarisSiteData",[],{"country_code":"CN"},"music_consumption_info":{"should_mute_audio":false}}\n200\nhttps://www.instagram.com/p/DgYNo9lBlfi/'; return 0; }
@@ -1170,7 +1277,7 @@ curl(){
 OpenAITest 4
 printf 'GPT_FAV000=%s|%s\n' "$(clean_ansi "${chatgpt[ustatus]}")" "$(clean_ansi "${chatgpt[uregion]}")"
 
-curl(){ printf '{"currentTerritory":"RU","isServiceRestricted":true}'; return 0; }
+curl(){ printf '{"currentTerritory":"RU","isServiceRestricted":true}\n200\nhttps://www.primevideo.com/'; return 0; }
 MediaUnlockTest_PrimeVideo_Region 4
 printf 'AMZ_RESTRICT=%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")"
 
@@ -1339,6 +1446,17 @@ printf 'ASSOC_SAFE=%s\n' "$([[ "${prov[org]}" == 'LLC "Selectel" $(echo PWNED) `
         "AMZ_V6_NOAAAA": "v4Only",
         "AMZ_V6_DNS64_TIMEOUT": "Failed",
         "AMZ_V6_DNS64_OK": "Yes|[US]",
+        "AMZ_503_EMPTY": "Failed|",
+        "AMZ_503_TERR": "Failed|",
+        "AMZ_DV_RESTRICT": "Block|[US]",
+        "AMZ_URL_RESTRICT": "Block|[DE]",
+        "AMZ_CAPTCHA": "CAPTCHA",
+        "AMZ_WAF_HDR": "CAPTCHA",
+        "AMZ_429": "Limited",
+        "AMZ_200_UNKNOWN": "Failed",
+        "AMZ_200_MAINT": "Failed|",
+        "AMZ_OFFSITE": "Failed",
+        "AMZ_SPOOF_HOST": "Failed",
         "TT_V6_NOAAAA": "v4Only",
         "TT_APP_CTX": "Yes|[JP]",
         "TT_HK_BLOCK": "Block|[HK]",
@@ -1372,6 +1490,13 @@ printf 'ASSOC_SAFE=%s\n' "$([[ "${prov[org]}" == 'LLC "Selectel" $(echo PWNED) `
         "METAAI_NO_RO": "Yes|",
         "METAAI_CHAL": "CAPTCHA|[US]",
         "METAAI_RC28": "Failed",
+        "METAAI_ALLOW_VS_IG_CN": "Yes|[US]",
+        "METAAI_ALLOW_RO_VS_IG_CN": "Yes|",
+        "METAAI_LOGIN": "Limited|[US]",
+        "METAAI_LOGIN_VS_IG_CN": "Limited|[US]",
+        "METAAI_403_STALE_ALLOW": "Block|[US]",
+        "METAAI_503_IG_CN": "Failed|",
+        "METAAI_GEOBLK_REASON": "Block|[HK]",
         "IG_CN_UNMUTED": "China|[CN]|RED",
         "IG_NOLOGIN_POLLUTE": "Yes|[JP]",
         "SWIP_YELLOW": "YES",
@@ -1460,6 +1585,7 @@ Check_DNS_2(){ echo 1; }
 Check_DNS_3(){ echo 1; }
 MediaUnlockTest_TikTok 4
 MediaUnlockTest_YouTube_Premium 4
+MediaUnlockTest_PrimeVideo_Region 4
 MediaUnlockTest_Reddit 4
 MediaUnlockTest_InstagramAudio 4
 MetaAITest 4
@@ -1475,6 +1601,7 @@ db_scamalytics 4
 db_ip2location 4
 printf 'TIKTOK=%s|%s|%s\n' "$(clean_ansi "${tiktok[ustatus]}")" "$(clean_ansi "${tiktok[uregion]}")" "$(clean_ansi "${tiktok[utype]}")"
 printf 'YOUTUBE=%s|%s|%s\n' "$(clean_ansi "${youtube[ustatus]}")" "$(clean_ansi "${youtube[uregion]}")" "$(clean_ansi "${youtube[utype]}")"
+printf 'AMAZONPV=%s|%s|%s\n' "$(clean_ansi "${amazon[ustatus]}")" "$(clean_ansi "${amazon[uregion]}")" "$(clean_ansi "${amazon[utype]}")"
 printf 'REDDIT=%s|%s|%s\n' "$(clean_ansi "${reddit[ustatus]}")" "$(clean_ansi "${reddit[uregion]}")" "$(clean_ansi "${reddit[utype]}")"
 printf 'IGAUDIO=%s|%s|%s\n' "$(clean_ansi "${instagram_audio[ustatus]}")" "$(clean_ansi "${instagram_audio[uregion]}")" "$(clean_ansi "${instagram_audio[utype]}")"
 printf 'METAAI=%s|%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")" "$(clean_ansi "${metaai[utype]}")"
@@ -1511,11 +1638,17 @@ printf 'DB_PROXY=%s|%s|%s|%s\n' "${mode_lite}" "${maxmind[countrycode]}" "${ip2l
     if yt_r[0] == "Yes" and not re.match(r"^\[[A-Z]{2}\]$", yt_r[1]):
         raise AssertionError(f"Live YouTube check missing 2-letter region: {yt_r}")
 
+    amz_r = results.get("AMAZONPV", [])
+    if not amz_r or amz_r[0] not in ("Yes", "Block", "China", "CAPTCHA", "Limited", "Failed"):
+        raise AssertionError(f"Live AmazonPV check unexpected result: {amz_r}")
+    if amz_r[0] == "Yes" and not re.match(r"^\[[A-Z]{2}\]$", amz_r[1]):
+        raise AssertionError(f"Live AmazonPV check missing 2-letter region: {amz_r}")
+
     meta_r = results.get("METAAI", [])
     if not meta_r or meta_r[0] not in ("Yes", "China", "Block", "CAPTCHA", "Limited", "Failed"):
         raise AssertionError(f"Live MetaAI check unexpected result: {meta_r}")
-    if meta_r[0] == "Yes" and not re.match(r"^\[[A-Z]{2}\]$", meta_r[1]):
-        raise AssertionError(f"Live MetaAI check missing 2-letter region: {meta_r}")
+    if meta_r[0] == "Yes" and meta_r[1] and not re.match(r"^\[[A-Z]{2}\]$", meta_r[1]):
+        raise AssertionError(f"Live MetaAI check invalid 2-letter region: {meta_r}")
 
     reddit_r = results.get("REDDIT", [])
     if not reddit_r or reddit_r[0] not in ("Yes", "Block", "Limited"):

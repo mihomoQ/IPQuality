@@ -44,5 +44,5 @@ bash <(curl -sL https://raw.githubusercontent.com/mihomoQ/IPQuality/main/ip.sh)
 ## 致谢与协议
 
 - 本项目基于 [xykt/IPQuality](https://github.com/xykt/IPQuality) 的 **AGPLv3** 版本（`7eb9bd0`，2026-12-09）独立维护，继续遵循 [GNU AGPLv3](LICENSE) 开源。
-- 感谢 [Stance-git/ip-quality](https://github.com/Stance-git/ip-quality) 在网段归属与租赁段识别、ESMTP 三态拒收及 DNSBL 命中列表等功能思路上的启发（相关模块均为基于公开标准的独立实现）。
+- 感谢 [Stance-git/ip-quality](https://github.com/Stance-git/ip-quality) 在网段归属与租赁段识别、ESMTP 三态拒收、DNSBL 命中列表及 AmazonPV / MetaAI 响应分类思路上的启发（相关模块均为基于公开标准的独立实现）。
 - 配套去广告版 NQ：[mihomoQ/NodeQuality](https://github.com/mihomoQ/NodeQuality)。

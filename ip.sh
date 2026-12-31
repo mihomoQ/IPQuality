@@ -3,10 +3,10 @@
 # Project:   IPQuality (https://github.com/mihomoQ/IPQuality)
 # Upstream:  https://github.com/xykt/IPQuality (AGPL-3.0 commit 7eb9bd0, 2026-12-09)
 # Copyright: (C) 2023-2026 xykt (https://github.com/xykt)
-# Modified:  2026-12-27 by mihomoQ (ad-free, RDAP, ProxyCheck, 7x2 AI/Wiki/media/mail/DNSBL)
+# Modified:  2026-12-31 by mihomoQ (ad-free, RDAP, ProxyCheck, 7x2 AI/Wiki/media/mail/DNSBL)
 # License:   GNU Affero General Public License v3.0 (AGPL-3.0) - see LICENSE
 # ==============================================================================
-script_version="v2026-12-27"
+script_version="v2026-12-31"
 check_bash(){
 if ((BASH_VERSINFO[0]<4));then
 echo "ERROR: Bash version is lower than 4.0!"
@@ -2150,11 +2150,15 @@ local checkunlockurl="www.primevideo.com"
 local result1=$(Check_DNS_1 $checkunlockurl)
 local result3=$(Check_DNS_3 $checkunlockurl)
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local tmpresult rc
-tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL --max-time 10 "https://www.primevideo.com" 2>&1)
-rc=$?
+local hdr_f="" tmpresult="" rc=0 waf_act="" http_code="" final_url="" body=""
+_init_work_root && hdr_f=$(mktemp "${_WORK_ROOT}/XXXXXX" 2>/dev/null) || hdr_f=$(mktemp)
+tmpresult=$(curl $CurlARG -$1 --user-agent "$UA_Browser" -sSL --compressed --max-time 10 -D "$hdr_f" -w '\n%{http_code}\n%{url_effective}' "https://www.primevideo.com" 2>&1) || rc=$?
+if [ -s "$hdr_f" ];then
+waf_act=$(awk '{l=tolower($0); sub(/\r$/,"",l)} l ~ /^http\//{w=""} l ~ /^x-amzn-waf-action:/{sub(/^[^:]+:[[:space:]]*/,"",l); w=l} END{print w}' "$hdr_f" 2>/dev/null)
+fi
+rm -f "$hdr_f"
 if [ "$rc" -ne 0 ]||[[ -z $tmpresult || $tmpresult == "curl"* ]];then
-if [ "$1" = "6" ]&&{ [ "$rc" -eq 6 ]||[[ "$tmpresult" == *"Could not resolve host"* ]]||[ -z "$(dig AAAA www.primevideo.com +short 2>/dev/null|grep -m1 ':')" ]; };then
+if [ "$1" = "6" ]&&{ [ "$rc" -eq 6 ]||[[ "$tmpresult" == *"Could not resolve host"* ]]||! _has_ipv6_aaaa "www.primevideo.com"; };then
 amazon[ustatus]="${smedia[v4only]}"
 else
 amazon[ustatus]="${smedia[bad]}"
@@ -2163,26 +2167,95 @@ amazon[uregion]="${smedia[nodata]}"
 amazon[utype]="${smedia[nodata]}"
 return
 fi
-if grep -q 'api-services-support@amazon.com' <<<"$tmpresult";then
-amazon[ustatus]="${smedia[no]}"
+final_url=$(printf '%s\n' "$tmpresult"|tail -n 1|tr -d '\r')
+http_code=$(printf '%s\n' "$tmpresult"|tail -n 2|head -n 1|tr -d '\r')
+body=$(printf '%s\n' "$tmpresult"|sed '$d'|sed '$d')
+if ! [[ "$http_code" =~ ^[0-9]{3}$ ]]||[ "$http_code" = "000" ];then
+amazon[ustatus]="${smedia[bad]}"
 amazon[uregion]="${smedia[nodata]}"
 amazon[utype]="${smedia[nodata]}"
 return
 fi
-local result=$(printf '%s' "$tmpresult"|grep -o -E '"currentTerritory":[[:space:]]*"[A-Za-z]{2}"'|head -n 1|sed -E 's/.*"([A-Za-z]{2})"/\1/')
+if [ -n "$final_url" ];then
+local url_host="${final_url#*://}"
+url_host="${url_host%%[/:?#]*}"
+url_host="${url_host,,}"
+if ! [[ "$url_host" =~ ^([^.]+\.)*(primevideo\.com|amazon\.(com|co\.(uk|jp|za)|de|fr|it|es|ca|in|nl|se|pl|sg|ae|sa|eg|be|tr|com\.(au|br|mx|tr|be)))$ ]];then
+amazon[ustatus]="${smedia[bad]}"
+amazon[uregion]="${smedia[nodata]}"
+amazon[utype]="${smedia[nodata]}"
+return
+fi
+fi
+if [[ "$http_code" =~ ^5[0-9]{2}$ ]];then
+amazon[ustatus]="${smedia[bad]}"
+amazon[uregion]="${smedia[nodata]}"
+amazon[utype]="${smedia[nodata]}"
+return
+fi
+local result=""
+result=$(printf '%s' "$body"|grep -oE '\\?"currentTerritory\\?"[[:space:]]*:[[:space:]]*\\?"[A-Za-z]{2}\\?"'|head -n 1|sed -E 's/.*([A-Za-z]{2})\\?"$/\1/')
 result="${result^^}"
+[ "$result" = "UK" ]&&result="GB"
+[[ "$result" =~ ^(XX|ZZ|EU|AP)$ ]]&&result=""
+local reg_cell="${smedia[nodata]}"
+if [ "$result" = "CN" ];then
+reg_cell="  $Font_Red[CN]$Font_Green   "
+elif [[ "$result" =~ ^[A-Z]{2}$ ]];then
+reg_cell="  [$result]   "
+fi
+if [[ "$waf_act" == *"captcha"* || "$waf_act" == *"challenge"* || "${final_url,,}" == *"/errors/validatecaptcha"* ]]||grep -qiE 'api-services-support@amazon\.com|/errors/validateCaptcha|opfcaptcha\.amazon\.com|awsWafCookieDomainList|gokuProps|Type the characters you see|Enter the characters you see' <<<"$body";then
+amazon[ustatus]="${smedia[captcha]}"
+amazon[uregion]="$reg_cell"
+amazon[utype]="${smedia[nodata]}"
+return
+fi
+if [ "$http_code" = "429" ];then
+amazon[ustatus]="${smedia[limited]}"
+amazon[uregion]="$reg_cell"
+amazon[utype]="${smedia[nodata]}"
+return
+fi
+local is_restricted=0 url_no_q="" url_path=""
+if [ -n "$final_url" ];then
+url_no_q="${final_url%%\?*}"
+url_no_q="${url_no_q%%#*}"
+url_path="${url_no_q#*://}"
+if [[ "$url_path" == */* ]];then
+url_path="/${url_path#*/}"
+else
+url_path="/"
+fi
+[[ "${url_path,,}" =~ (^|/)(service[-_]?restricted|georestricted)(/|$) ]]&&is_restricted=1
+fi
+if [ "$is_restricted" -eq 0 ]&&grep -qiE 'ATVServiceRestricted|ATVGeoRestricted|service-restricted-roadblock|atv-service-restricted|(sub)?pageType[^a-zA-Z0-9]+(ATV)?(Service|Geo)Restricted|\\?"(isServiceRestricted|isGeoRestricted|serviceRestricted)\\?"[[:space:]]*:[[:space:]]*(true|!0)([^A-Za-z0-9_]|$)|Service area restriction|Prime Video is not available in your (location|country|region)|This service is unavailable in your (country|region|location)' <<<"$body";then
+is_restricted=1
+fi
+if [[ "$waf_act" == *"block"* ]]||[ "$http_code" = "403" ]||[ "$http_code" = "451" ]||[ "$is_restricted" -eq 1 ];then
+if [ "$result" = "CN" ];then
+amazon[ustatus]="${smedia[cn]}"
+amazon[uregion]="  $Font_Red[CN]$Font_Green   "
+else
+amazon[ustatus]="${smedia[no]}"
+amazon[uregion]="$reg_cell"
+fi
+amazon[utype]="${smedia[nodata]}"
+return
+fi
+if [ "$http_code" != "200" ]||[ -z "$body" ]||grep -qiE 'Website Temporarily Unavailable|Service Unavailable|Sorry! Something went wrong on our end' <<<"$body";then
+amazon[ustatus]="${smedia[bad]}"
+amazon[uregion]="${smedia[nodata]}"
+amazon[utype]="${smedia[nodata]}"
+return
+fi
 if [ "$result" = "CN" ];then
 amazon[ustatus]="${smedia[cn]}"
 amazon[uregion]="  $Font_Red[CN]$Font_Green   "
 amazon[utype]="${smedia[nodata]}"
 return
-elif [[ "$result" =~ ^(CU|IR|KP|SY)$ ]]||grep -qE '"isServiceRestricted"[[:space:]]*:[[:space:]]*true' <<<"$tmpresult";then
+elif [[ "$result" =~ ^(CU|IR|KP|SY|RU|BY)$ ]];then
 amazon[ustatus]="${smedia[no]}"
-if [[ "$result" =~ ^[A-Z]{2}$ ]];then
 amazon[uregion]="  [$result]   "
-else
-amazon[uregion]="${smedia[nodata]}"
-fi
 amazon[utype]="${smedia[nodata]}"
 return
 elif [[ "$result" =~ ^[A-Z]{2}$ ]];then
@@ -2191,7 +2264,7 @@ amazon[uregion]="  [$result]   "
 amazon[utype]="$resultunlocktype"
 return
 else
-amazon[ustatus]="${smedia[no]}"
+amazon[ustatus]="${smedia[bad]}"
 amazon[uregion]="${smedia[nodata]}"
 amazon[utype]="${smedia[nodata]}"
 return
@@ -2473,9 +2546,9 @@ _has_ipv6_aaaa(){
 [ -n "${usePROXY:-}" ]&&return 0
 local host="$1" rec=""
 if command -v dig >/dev/null 2>&1;then
-rec=$(dig +short +time=2 +tries=1 AAAA "$host" 2>/dev/null|awk '/:/ && !/\./ {print; exit}')
+rec=$(dig +short +time=2 +tries=1 AAAA "$host" 2>/dev/null|awk '/^[0-9a-fA-F:]+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)?$/ && /:/ {print; exit}')
 elif command -v getent >/dev/null 2>&1;then
-rec=$(getent ahostsv6 "$host" 2>/dev/null|awk '$1 ~ /:/ && $1 !~ /\./ {print $1; exit}')
+rec=$(getent ahostsv6 "$host" 2>/dev/null|awk '$1 ~ /^[0-9a-fA-F:]+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)?$/ && $1 ~ /:/ && tolower($1) !~ /^::ffff:/ {print $1; exit}')
 fi
 [ -n "$rec" ]
 }
@@ -2496,7 +2569,7 @@ local checkunlockurl="www.meta.ai"
 local result1=$(Check_DNS_1 "$checkunlockurl")
 local result3=$(Check_DNS_3 "$checkunlockurl")
 local resultunlocktype=$(Get_Unlock_Type $result1 $result3)
-local ai_resp="" ai_rc=0 http_code="" page_body="" ig_html="" cc="" allowed="" ai_chal=0 ai_geoblk=0
+local ai_resp="" ai_rc=0 http_code="" page_body="" ig_html="" ig_cc="" tos_cc="" cc="" allowed="" block_reason="" ai_chal=0 ai_geoblk=0 ai_login_only=0
 ai_resp=$(curl $CurlARG -$1 -sSL --tlsv1.3 --max-time 10 -A "Twitterbot/1.0" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" --compressed -w '\n%{http_code}' "https://www.meta.ai/" 2>/dev/null) || ai_rc=$?
 if [ "$ai_rc" -ne 0 ];then
 if [ "$1" = "6" ]&&[ "$ai_rc" -eq 6 ];then
@@ -2508,64 +2581,108 @@ metaai[uregion]="${smedia[nodata]}"
 metaai[utype]="${smedia[nodata]}"
 return
 fi
-http_code=$(printf '%s' "$ai_resp"|tail -n 1|tr -d '\r')
-page_body=$(printf '%s' "$ai_resp"|sed '$d')
+http_code=$(printf '%s\n' "$ai_resp"|tail -n 1|tr -d '\r')
+page_body=$(printf '%s\n' "$ai_resp"|sed '$d')
 ig_html=$(curl $CurlARG -$1 -sSL --tlsv1.3 --max-time 10 --user-agent "$UA_Browser" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" -H "Sec-Fetch-Dest: document" -H "Sec-Fetch-Mode: navigate" -H "Sec-Fetch-Site: none" --compressed "https://www.instagram.com/" 2>/dev/null||true)
 if [ -n "$ig_html" ];then
-cc=$(grep -oE '"PolarisSiteData",\[\],\{"country_code":"[A-Za-z]{2}"' <<<"$ig_html"|head -n 1|sed -E 's/.*"country_code":"([A-Za-z]{2})"/\1/')
-[ -z "$cc" ]&&cc=$(grep -oE '"country_code":"[A-Za-z]{2}"' <<<"$ig_html"|head -n 1|sed -E 's/.*"country_code":"([A-Za-z]{2})"/\1/')
-cc="${cc^^}"
+ig_cc=$(grep -oE '"PolarisSiteData",\[\],\{"country_code":"[A-Za-z]{2}"' <<<"$ig_html"|head -n 1|sed -E 's/.*"country_code":"([A-Za-z]{2})"/\1/')
+[ -z "$ig_cc" ]&&ig_cc=$(grep -oE '"country_code":"[A-Za-z]{2}"' <<<"$ig_html"|head -n 1|sed -E 's/.*"country_code":"([A-Za-z]{2})"/\1/')
+ig_cc="${ig_cc^^}"
+[ "$ig_cc" = "UK" ]&&ig_cc="GB"
 fi
 if [ -n "$page_body" ];then
 if grep -qE "executeChallenge|Temporarily Blocked" <<<"$page_body";then
 ai_chal=1
-else
+elif [ "$http_code" = "200" ];then
 allowed=$(printf '%s\n' "$page_body"|awk '{ if (match($0, /\\?"isAllowed\\?"[[:space:]]*:[[:space:]]*(true|false)/)) { s=substr($0,RSTART,RLENGTH); sub(/.*:/,"",s); gsub(/[[:space:]]+/,"",s); print s; exit } }')
+block_reason=$(printf '%s\n' "$page_body"|awk '{ if (match($0, /\\?"blockReason\\?"[[:space:]]*:[[:space:]]*\\?"[A-Za-z0-9_-]+\\?"/)) { s=substr($0,RSTART,RLENGTH); sub(/.*:/,"",s); gsub(/[[:space:]\\"]+/,"",s); print toupper(s); exit } }')
+tos_cc=$(printf '%s\n' "$page_body"|awk '{ if (match($0, /\\?"isAllowed\\?"[^,]*,[^,]*\\?"blockReason\\?"[^,]*,[^,]*\\?"tosRegion\\?"[[:space:]]*:[[:space:]]*\\?"[A-Za-z][A-Za-z][A-Za-z]?\\?"/)) { s=substr($0,RSTART,RLENGTH); if (match(s, /[A-Za-z][A-Za-z][A-Za-z]?\\?"$/)) { r=substr(s,RSTART,RLENGTH); gsub(/[\\"]+/,"",r); print toupper(r); exit } } }')
+[ -z "$tos_cc" ]&&tos_cc=$(printf '%s\n' "$page_body"|awk '{ if (match($0, /\\?"tosRegion\\?"[[:space:]]*:[[:space:]]*\\?"[A-Za-z][A-Za-z][A-Za-z]?\\?"/)) { s=substr($0,RSTART,RLENGTH); sub(/.*:/,"",s); gsub(/[[:space:]\\"]+/,"",s); print toupper(s); exit } }')
+[ "$tos_cc" = "UK" ]&&tos_cc="GB"
+if ! [[ "$tos_cc" =~ ^[A-Z]{2}$ ]]||[ "$tos_cc" = "EU" ]||[ "$tos_cc" = "RO" ];then
+tos_cc=""
+fi
 if grep -qiE 'AbraGeoBlockedErrorRoot|not yet available in your country' <<<"$page_body";then
 ai_geoblk=1
-fi
-if [ -z "$cc" ];then
-local tos_cc=""
-tos_cc=$(printf '%s\n' "$page_body"|awk '{ if (match($0, /\\?"isAllowed\\?"[^,]*,[^,]*\\?"blockReason\\?"[^,]*,[^,]*\\?"tosRegion\\?"[[:space:]]*:[[:space:]]*\\?"[A-Z][A-Z]\\?"/)) { s=substr($0,RSTART,RLENGTH); if (match(s, /[A-Z][A-Z]\\?"$/)) { print substr(s,RSTART,2); exit } } }')
-[ "$tos_cc" = "UK" ]&&tos_cc="GB"
-if [[ "$tos_cc" =~ ^[A-Z]{2}$ ]]&&[ "$tos_cc" != "EU" ]&&[ "$tos_cc" != "RO" ];then
-cc="$tos_cc"
+elif [ "$allowed" = "false" ];then
+if [[ "$block_reason" =~ ^(LOGIN_REQUIRED|AUTH_REQUIRED|AUTHENTICATION_REQUIRED|UNAUTHENTICATED)$ ]];then
+ai_login_only=1
+else
+ai_geoblk=1
 fi
 fi
 fi
 fi
+cc="${ig_cc:-$tos_cc}"
 local reg_cell="${smedia[nodata]}"
 if [ "$cc" = "CN" ];then
 reg_cell="  $Font_Red[CN]$Font_Green   "
 elif [[ "$cc" =~ ^[A-Z]{2}$ ]];then
 reg_cell="  [$cc]   "
 fi
-if [ "$cc" = "CN" ];then
-metaai[ustatus]="${smedia[cn]}"
-metaai[uregion]="  $Font_Red[CN]$Font_Green   "
-metaai[utype]="${smedia[nodata]}"
-elif [ -z "$http_code" ]||[ "$http_code" = "000" ];then
+if ! [[ "$http_code" =~ ^[0-9]{3}$ ]]||[ "$http_code" = "000" ]||[[ "$http_code" =~ ^5[0-9]{2}$ ]];then
 metaai[ustatus]="${smedia[bad]}"
-metaai[uregion]="$reg_cell"
+metaai[uregion]="${smedia[nodata]}"
 metaai[utype]="${smedia[nodata]}"
 elif [ "$ai_chal" -eq 1 ];then
 metaai[ustatus]="${smedia[captcha]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="${smedia[nodata]}"
-elif [[ "$cc" =~ ^(RU|BY|IR|KP|SY|CU)$ ]]||[ "$allowed" = "false" ]||[ "$ai_geoblk" -eq 1 ];then
+elif [ "$http_code" = "429" ];then
+metaai[ustatus]="${smedia[limited]}"
+metaai[uregion]="$reg_cell"
+metaai[utype]="${smedia[nodata]}"
+elif [ "$ai_geoblk" -eq 1 ];then
+if [ "$cc" = "CN" ];then
+metaai[ustatus]="${smedia[cn]}"
+metaai[uregion]="  $Font_Red[CN]$Font_Green   "
+else
+metaai[ustatus]="${smedia[no]}"
+metaai[uregion]="$reg_cell"
+fi
+metaai[utype]="${smedia[nodata]}"
+elif [ "$http_code" = "200" ]&&[ "$allowed" = "true" ];then
+local allow_cc=""
+if [[ "$tos_cc" =~ ^[A-Z]{2}$ ]]&&[ "$tos_cc" != "CN" ];then
+allow_cc="$tos_cc"
+elif [[ "$ig_cc" =~ ^[A-Z]{2}$ ]]&&! [[ "$ig_cc" =~ ^(CN|RU|BY|IR|KP|SY|CU)$ ]];then
+allow_cc="$ig_cc"
+fi
+metaai[ustatus]="${smedia[yes]}"
+if [[ "$allow_cc" =~ ^[A-Z]{2}$ ]];then
+metaai[uregion]="  [$allow_cc]   "
+else
+metaai[uregion]="${smedia[nodata]}"
+fi
+metaai[utype]="$resultunlocktype"
+elif [ "$http_code" = "200" ]&&[ "$ai_login_only" -eq 1 ];then
+local login_cc=""
+if [[ "$tos_cc" =~ ^[A-Z]{2}$ ]]&&[ "$tos_cc" != "CN" ];then
+login_cc="$tos_cc"
+elif [[ "$ig_cc" =~ ^[A-Z]{2}$ ]]&&! [[ "$ig_cc" =~ ^(CN|RU|BY|IR|KP|SY|CU)$ ]];then
+login_cc="$ig_cc"
+fi
+metaai[ustatus]="${smedia[limited]}"
+if [[ "$login_cc" =~ ^[A-Z]{2}$ ]];then
+metaai[uregion]="  [$login_cc]   "
+else
+metaai[uregion]="${smedia[nodata]}"
+fi
+metaai[utype]="${smedia[nodata]}"
+elif [ "$cc" = "CN" ];then
+metaai[ustatus]="${smedia[cn]}"
+metaai[uregion]="  $Font_Red[CN]$Font_Green   "
+metaai[utype]="${smedia[nodata]}"
+elif [[ "$cc" =~ ^(RU|BY|IR|KP|SY|CU)$ ]];then
 metaai[ustatus]="${smedia[no]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="${smedia[nodata]}"
-elif [ "$allowed" = "true" ]||{ [ "$http_code" = "200" ]&&grep -qE 'KadabraRootContainer|AbraRoot' <<<"$page_body"; };then
+elif [ "$http_code" = "200" ]&&[ "$allowed" != "false" ]&&grep -qE 'KadabraRootContainer|AbraRoot' <<<"$page_body";then
 metaai[ustatus]="${smedia[yes]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="$resultunlocktype"
 elif [ "$http_code" = "403" ]||[ "$http_code" = "451" ];then
 metaai[ustatus]="${smedia[no]}"
-metaai[uregion]="$reg_cell"
-metaai[utype]="${smedia[nodata]}"
-elif [ "$http_code" = "429" ];then
-metaai[ustatus]="${smedia[limited]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="${smedia[nodata]}"
 else
