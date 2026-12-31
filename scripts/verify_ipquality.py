@@ -1799,7 +1799,7 @@ curl(){
                 continue
             tail = "=" * 72
             if hits and not rc and reply == good:
-                tail += "\n" + ("Runs today (UTC+8): 12 | Total: 345" if "-E" in flags else "运行次数  今日 12 | 累计 345")
+                tail += "\n" + ("IP Checks Today: 12; Total: 345. Thanks for using IPQuality!" if "-E" in flags else "今日IP检测量：12；总检测量：345。感谢使用IPQuality！")
             out = ANSI_RE.sub("", result.stdout.decode("utf-8")).replace("\r", "").strip()
             if out != tail + "\n\n" + tail:
                 raise AssertionError(f"Counter footer mismatch (serial={serial}, flags={flags}, reply={reply}):\nexpected:\n{tail + chr(10) + chr(10) + tail}\ngot:\n{out}")
@@ -1829,7 +1829,7 @@ curl(){
                     if json.loads(f_data) != [{"v": 4}, {"v": 6}]:
                         raise AssertionError(f"Counter extra case {name} invalid JSON file: {f_data!r}")
                 else:
-                    if "\x1b[" in f_data or "运行次数  今日 12 | 累计 345" not in f_data:
+                    if "\x1b[" in f_data or "今日IP检测量：12；总检测量：345。感谢使用IPQuality！" not in f_data:
                         raise AssertionError(f"Counter extra case {name} unexpected txt output: {f_data!r}")
 
     print("[PASS] Counter privacy (-p/-j), dual-stack single-hit, file export & fallback tests")

@@ -279,8 +279,9 @@ smail[blacklisted]="$Font_Suffix${Font_Red}Blacklisted $Font_B"
 smail[skipped]="${Font_Gray}Skipped (-S)$Font_Suffix"
 smail[proxy_skip]="${Font_Gray}Skipped (HTTP proxy)$Font_Suffix"
 smail[hits]="Listed: "
-stail[stoday]="Runs today (UTC+8): "
-stail[stotal]=" | Total: "
+stail[stoday]="IP Checks Today: "
+stail[stotal]="; Total: "
+stail[suffix]=". Thanks for using IPQuality!"
 stail[link]="${Font_I}Report Link: $Font_U"
 ;;
 "cn")swarn[1]="错误：不支持的参数！"
@@ -420,8 +421,9 @@ smail[blacklisted]="$Font_Suffix$Font_Red黑名单 $Font_B"
 smail[skipped]="${Font_Gray}已跳过 (-S)$Font_Suffix"
 smail[proxy_skip]="${Font_Gray}代理模式跳过$Font_Suffix"
 smail[hits]="命中列表："
-stail[stoday]="运行次数  今日 "
-stail[stotal]=" | 累计 "
+stail[stoday]="今日IP检测量："
+stail[stotal]="；总检测量："
+stail[suffix]="。感谢使用IPQuality！"
 stail[link]="$Font_I报告链接：$Font_U"
 ;;
 *)echo -ne "ERROR: Language not supported!"
@@ -3981,7 +3983,7 @@ fi
 show_tail(){
 printf '\r%72s\n' ''|tr ' ' '='
 if [[ -n ${stail[today]:-} && -n ${stail[total]:-} ]];then
-printf '\r%b%s%s%s%s%b\n' "$Font_I" "${stail[stoday]}" "${stail[today]}" "${stail[stotal]}" "${stail[total]}" "$Font_Suffix"
+printf '\r%b%s%s%s%s%s%b\n' "$Font_I" "${stail[stoday]}" "${stail[today]}" "${stail[stotal]}" "${stail[total]}" "${stail[suffix]}" "$Font_Suffix"
 fi
 }
 get_opts(){
