@@ -12,8 +12,7 @@ export default defineConfig({
     env: {
       DB: bindings.d1({
         name: "ipquality-counter",
-        // Run `cf d1 create --name ipquality-counter` and replace with the returned UUID
-        id: "<D1_DATABASE_UUID>",
+        id: "c9d5035c-cbf9-4bd0-a353-e1f255bcae5a",
       }),
       LIMIT: bindings.rateLimit({
         namespace: "731021",
@@ -27,6 +26,7 @@ export default defineConfig({
       enabled: true,
       redactQueryString: true,
       logs: {
+        enabled: true,
         invocationLogs: false,
         headSamplingRate: 0.05,
       },
