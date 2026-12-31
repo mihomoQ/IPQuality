@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -74,6 +75,16 @@ def verify_static(script_path: Path, bash_bin: str) -> str:
         raise AssertionError("Missing AGPL-3.0 modification notice header in ip.sh!")
     if "https://Check.Place" in text or "https://IP.Check.Place" in text or "xykt/IPQuality/main/" in text or "xykt/IPQuality/raw/" in text or "xykt/IPQuality@" in text:
         raise AssertionError("Mutable upstream Check.Place / xykt URL still present in ip.sh!")
+    if re.search(r"hits\.xykt\.de|xy系列脚本|xy scripts|stail\[thanks\]", text, re.I):
+        raise AssertionError("Legacy xykt counter endpoint or footer text still present in ip.sh!")
+    if text.count("https://hits.aa.jp.eu.org/hit") != 1:
+        raise AssertionError("Expected exactly one https://hits.aa.jp.eu.org/hit counter endpoint in ip.sh!")
+    m_counter = re.search(r"^countRunTimes\(\)\{(.*?)^\}", text, re.M | re.S)
+    if not m_counter:
+        raise AssertionError("Cannot locate countRunTimes() in ip.sh!")
+    for tok in ("-X POST", "--connect-timeout 2", "--max-time 3", "--max-filesize 128", "X-IPQuality: 1"):
+        if tok not in m_counter.group(1):
+            raise AssertionError(f"Missing counter safeguard {tok!r} in countRunTimes()!")
     repo_root = script_path.resolve().parent
     lic_path = repo_root / "LICENSE"
     if not lic_path.is_file():
@@ -1733,6 +1744,97 @@ printf 'DB_PROXY=%s|%s|%s|%s\n' "${mode_lite}" "${maxmind[countrycode]}" "${ip2l
     print("[PASS] Live function probe checks completed")
 
 
+def verify_counter(text: str, bash_bin: str) -> None:
+    prefix = build_sourceable_prefix(text)
+    stub = r"""
+exec 3>&2
+mode_lite=1
+get_ipv4(){ IPV4=192.0.2.1; }
+get_ipv6(){ IPV6=2001:db8::1; }
+save_json(){ ipjson="{\"v\":$ver}"; }
+curl(){
+  [[ "$*" == *"-X POST"* && "$*" == *"X-IPQuality: 1"* && "$*" == *"https://hits.aa.jp.eu.org/hit"* ]] || { echo unexpected >&3; return 7; }
+  echo hit >&3
+  echo noise >&2
+  printf '%s' "$reply"
+  return "$rc"
+}
+"""
+    names = re.findall(
+        r"^(?:function )?((?:db_|MediaUnlockTest_|WebTest_|show_)\w+|\w+Test|_load_iso3166|_meta_join_ig)\(\)",
+        text,
+        re.M,
+    )
+    stub += "".join(f"{n}(){{ :; }}\n" for n in names if n != "show_tail")
+
+    good = "[12,345]:200"
+    cases = [
+        ([], good, 0, 1),
+        (["-E"], good, 0, 1),
+        (["-p"], good, 0, 0),
+        (["-j"], good, 0, 0),
+        (["-p", "-j"], good, 0, 0),
+        ([], good, 28, 1),
+        ([], "", 6, 1),
+        ([], "html:200", 0, 1),
+        ([], "[null,345]:200", 0, 1),
+        ([], "[12,345]:302", 0, 1),
+        ([], "[12,345]:429", 0, 1),
+        ([], "[345,12]:200", 0, 1),
+    ]
+    for serial in (False, True):
+        setup = "mktemp(){ return 1; }\n" if serial else ""
+        for flags, reply, rc, hits in cases:
+            opts = f"reply='{reply}'; rc={rc}\n"
+            driver = prefix + stub + setup + opts + text[len(prefix):]
+            result = run_bash(bash_bin, ["-s", "--", "-n", "-S", *flags], stdin_data=driver.encode("utf-8"))
+            if result.returncode != 0:
+                raise AssertionError(f"Counter test failed (serial={serial}, flags={flags}, reply={reply}): rc={result.returncode}\n{result.stderr.decode('utf-8','replace')}")
+            if result.stderr != b"hit\n" * hits:
+                raise AssertionError(f"Counter hit count mismatch (serial={serial}, flags={flags}, reply={reply}): expected {hits} hits, got {result.stderr!r}")
+            if "-j" in flags:
+                parsed = json.loads(result.stdout.decode("utf-8"))
+                if parsed != [{"v": 4}, {"v": 6}]:
+                    raise AssertionError(f"Counter -j JSON mismatch: {parsed}")
+                continue
+            tail = "=" * 72
+            if hits and not rc and reply == good:
+                tail += "\n" + ("Runs today (UTC+8): 12 | Total: 345" if "-E" in flags else "运行次数  今日 12 | 累计 345")
+            out = ANSI_RE.sub("", result.stdout.decode("utf-8")).replace("\r", "").strip()
+            if out != tail + "\n\n" + tail:
+                raise AssertionError(f"Counter footer mismatch (serial={serial}, flags={flags}, reply={reply}):\nexpected:\n{tail + chr(10) + chr(10) + tail}\ngot:\n{out}")
+            for line in out.splitlines():
+                if display_width(line) > 72:
+                    raise AssertionError(f"Counter footer exceeds 72 cols ({display_width(line)}): {line!r}")
+
+    # Verify -o .json / -p -o .json / -o .txt / IPv6-only / neither-stack behavior
+    with tempfile.TemporaryDirectory() as td:
+        td_posix = Path(td).as_posix()
+        for name, extra_flags, override_ips, exp_hits, check_file in [
+            ("o_json", ["-o", f"{td_posix}/out.json"], "", 1, f"{td_posix}/out.json"),
+            ("p_o_json", ["-p", "-o", f"{td_posix}/out_p.json"], "", 0, f"{td_posix}/out_p.json"),
+            ("o_txt", ["-o", f"{td_posix}/out.txt"], "", 1, f"{td_posix}/out.txt"),
+            ("v6_only", [], "get_ipv4(){ IPV4=''; IPV4work=0; }\n", 1, None),
+            ("no_stack", [], "get_ipv4(){ IPV4=''; IPV4work=0; }\nget_ipv6(){ IPV6=''; IPV6work=0; }\n", 0, None),
+        ]:
+            driver = prefix + stub + override_ips + f"reply='{good}'; rc=0\n" + text[len(prefix):]
+            result = run_bash(bash_bin, ["-s", "--", "-n", "-S", *extra_flags], stdin_data=driver.encode("utf-8"))
+            if result.returncode != 0:
+                raise AssertionError(f"Counter extra case {name} failed: rc={result.returncode}\n{result.stderr.decode('utf-8','replace')}")
+            if result.stderr != b"hit\n" * exp_hits:
+                raise AssertionError(f"Counter extra case {name} expected {exp_hits} hits, got {result.stderr!r}")
+            if check_file:
+                f_data = Path(check_file).read_text(encoding="utf-8")
+                if check_file.endswith(".json"):
+                    if json.loads(f_data) != [{"v": 4}, {"v": 6}]:
+                        raise AssertionError(f"Counter extra case {name} invalid JSON file: {f_data!r}")
+                else:
+                    if "\x1b[" in f_data or "运行次数  今日 12 | 累计 345" not in f_data:
+                        raise AssertionError(f"Counter extra case {name} unexpected txt output: {f_data!r}")
+
+    print("[PASS] Counter privacy (-p/-j), dual-stack single-hit, file export & fallback tests")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify patched ip.sh.")
     parser.add_argument("script", type=Path, default=Path("ip.sh"), nargs="?")
@@ -1744,6 +1846,7 @@ def main() -> int:
     text = verify_static(args.script, bash_bin)
     verify_layout_and_json(text, bash_bin, require_jq=args.require_jq)
     verify_mock_status_rules(text, bash_bin)
+    verify_counter(text, bash_bin)
     if args.live:
         verify_live_functions(text, bash_bin)
     print("All IPQuality verifications passed!")

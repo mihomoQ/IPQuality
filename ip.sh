@@ -97,6 +97,7 @@ declare -A smedia
 declare -A smail
 declare -A smailstatus
 declare -A stail
+declare hit_attempted=0
 declare mode_no=0
 declare mode_yes=0
 declare mode_lite=0
@@ -124,13 +125,13 @@ shelp_lines=(
 "            -h                             Help information                           帮助信息"
 "            -i eth0                        Specify network interface                  指定检测网卡"
 "               ipaddress                   Specify outbound IP Address                指定检测出口IP"
-"            -j                             JSON output                                JSON输出"
+"            -j                             JSON output (no report/counter)            JSON输出（不上传报告与计数）"
 "            -l cn|en|jp|es|de|fr|ru|pt     Specify script language                    指定报告语言"
 "            -n                             No OS or dependencies check                跳过系统检测及依赖安装"
 "            -o /path/to/file.ansi          Output ANSI report to file                 输出ANSI报告至文件"
 "               /path/to/file.json          Output JSON result to file                 输出JSON结果至文件"
 "               /path/to/file.anyother      Output plain text report to file           输出纯文本报告至文件"
-"            -p                             Privacy mode - no generate report link     隐私模式：不生成报告链接"
+"            -p                             Privacy mode (no report/counter)           隐私模式（不上传报告与计数）"
 "            -S                             Skip email & DNSBL check                   跳过邮局与黑名单检测"
 "            -x http://usr:pwd@proxyurl:p   Specify http proxy                         指定http代理"
 "               https://usr:pwd@proxyurl:p  Specify https proxy                        指定https代理"
@@ -278,9 +279,8 @@ smail[blacklisted]="$Font_Suffix${Font_Red}Blacklisted $Font_B"
 smail[skipped]="${Font_Gray}Skipped (-S)$Font_Suffix"
 smail[proxy_skip]="${Font_Gray}Skipped (HTTP proxy)$Font_Suffix"
 smail[hits]="Listed: "
-stail[stoday]="IP Checks Today: "
-stail[stotal]="; Total: "
-stail[thanks]=". Thanks for running xy scripts!"
+stail[stoday]="Runs today (UTC+8): "
+stail[stotal]=" | Total: "
 stail[link]="${Font_I}Report Link: $Font_U"
 ;;
 "cn")swarn[1]="错误：不支持的参数！"
@@ -420,19 +420,26 @@ smail[blacklisted]="$Font_Suffix$Font_Red黑名单 $Font_B"
 smail[skipped]="${Font_Gray}已跳过 (-S)$Font_Suffix"
 smail[proxy_skip]="${Font_Gray}代理模式跳过$Font_Suffix"
 smail[hits]="命中列表："
-stail[stoday]="今日IP检测量："
-stail[stotal]="；总检测量："
-stail[thanks]="。感谢使用xy系列脚本！"
+stail[stoday]="运行次数  今日 "
+stail[stotal]=" | 累计 "
 stail[link]="$Font_I报告链接：$Font_U"
 ;;
 *)echo -ne "ERROR: Language not supported!"
 esac
 }
 countRunTimes(){
-local RunTimes=$(curl $CurlARG -s --max-time 10 "https://hits.xykt.de/ip?action=hit" 2>&1)
-stail[today]=$(echo "$RunTimes"|jq '.daily')
-stail[total]=$(echo "$RunTimes"|jq '.total')
-}
+local raw re='^\[([1-9][0-9]{0,14}),([1-9][0-9]{0,14})\]:200$'
+local -a net=()
+[[ -n $iface ]]&&net+=(--interface "$iface")
+[[ -n $xproxy ]]&&net+=(--proxy "$xproxy")
+(( IPV6check ))||net+=(-4)
+(( IPV4check ))||net+=(-6)
+raw=$(curl -q -fs "${net[@]}" --connect-timeout 2 --max-time 3 --max-filesize 128 -X POST -H 'X-IPQuality: 1' -w ':%{http_code}' 'https://hits.aa.jp.eu.org/hit')||return 0
+[[ $raw =~ $re ]]||return 0
+(( BASH_REMATCH[1] <= BASH_REMATCH[2] ))||return 0
+stail[today]=${BASH_REMATCH[1]}
+stail[total]=${BASH_REMATCH[2]}
+} 2>/dev/null
 show_progress_bar(){
 [ "${CONCURRENT_STAGE:-0}" -eq 1 ]&&return 0
 [ "${mode_json:-0}" -eq 1 ]&&return 0
@@ -3972,9 +3979,10 @@ printf '\n'
 fi
 }
 show_tail(){
-echo -ne "\r$(printf '%72s'|tr ' ' '=')\n"
-echo -ne "\r$Font_I${stail[stoday]}${stail[today]}${stail[stotal]}${stail[total]}${stail[thanks]} $Font_Suffix\n"
-echo -e ""
+printf '\r%72s\n' ''|tr ' ' '='
+if [[ -n ${stail[today]:-} && -n ${stail[total]:-} ]];then
+printf '\r%b%s%s%s%s%b\n' "$Font_I" "${stail[stoday]}" "${stail[today]}" "${stail[stotal]}" "${stail[total]}" "$Font_Suffix"
+fi
 }
 get_opts(){
 while getopts "i:l:o:x:fhjnpyEMS46" opt;do
@@ -4298,9 +4306,16 @@ done
 _init_work_root
 local stage_d
 stage_d=$(mktemp -d "${_WORK_ROOT}/XXXXXX" 2>/dev/null)
+if (( !mode_privacy && !mode_json && !hit_attempted ));then
+hit_attempted=1
 if [ -n "$stage_d" ];then
-# Stage 1a: db_maxmind in parent (sets mode_lite) + countRunTimes & db_provenance & ISO3166 in parallel
-( CONCURRENT_STAGE=1; countRunTimes; _save_assoc_keys "$stage_d/stail.sh" stail today total ) &
+( CONCURRENT_STAGE=1; countRunTimes; _save_assoc_keys "$stage_d/stail.sh" stail today total ) 2>/dev/null &
+else
+countRunTimes
+fi
+fi
+if [ -n "$stage_d" ];then
+# Stage 1a: db_maxmind in parent (sets mode_lite) + db_provenance & ISO3166 (plus once-per-run counter) in parallel
 ( CONCURRENT_STAGE=1; db_provenance "$ver"; _save_assoc "$stage_d/prov.sh" prov ) &
 if [ -z "${ISO3166_Data:-}" ];then
 ( CONCURRENT_STAGE=1; _load_iso3166; [ -n "${ISO3166_Data:-}" ]&&printf '%s' "$ISO3166_Data" >"$stage_d/iso3166.json" ) &
@@ -4395,7 +4410,6 @@ fi
 rm -rf "$stage_d"
 else
 _load_iso3166
-countRunTimes
 db_maxmind "$ver"
 db_provenance "$ver"
 db_ipinfo
