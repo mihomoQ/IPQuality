@@ -1045,14 +1045,14 @@ curl(){ printf '<html>ok</html>\n200'; return 28; }
 MetaAITest 4
 printf 'METAAI_RC28=%s\n' "$(clean_ansi "${metaai[ustatus]}")"
 
-# 20b. MetaAI hardened classification: explicit allow beats aux IG CN, LOGIN_REQUIRED->Limited, non-200 isAllowed:true rejected, 503->Failed, GEO_RESTRICTED->Block
+# 20b. MetaAI CN veto, Legal /cn/legal/ veto, parent IGAudio CN merge, no blank-region Yes, no bare-root Yes, LOGIN_REQUIRED->Limited (non-CN), non-200/503 rejected
 curl(){
   if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true,"blockReason":null,"tosRegion":"US"}\n200'
   elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"CN"}}'
   fi
 }
 MetaAITest 4
-printf 'METAAI_ALLOW_VS_IG_CN=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
+printf 'METAAI_ALLOW_VS_IG_CN=%s|%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")" "$(clean_ansi "${metaai[utype]}")"
 
 curl(){
   if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true,"blockReason":null,"tosRegion":"ROW"}\n200'
@@ -1060,7 +1060,45 @@ curl(){
   fi
 }
 MetaAITest 4
-printf 'METAAI_ALLOW_RO_VS_IG_CN=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
+printf 'METAAI_ALLOW_RO_VS_IG_CN=%s|%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")" "$(clean_ansi "${metaai[utype]}")"
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true,"blockReason":null,"tosRegion":"ROW"}\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"HK"}}'
+  elif [[ "$*" == *"meta.com/legal"* ]]; then printf '302|https://www.meta.com/cn/legal/'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_LEGAL_CN=%s|%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")" "$(clean_ansi "${metaai[utype]}")"
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true,"blockReason":null,"tosRegion":"ROW"}\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"HK"}}'
+  elif [[ "$*" == *"meta.com/legal"* ]]; then printf '302|https://www.meta.com/zh-hk/legal/'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_LEGAL_HK=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":true,"blockReason":null,"tosRegion":"ROW"}\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"JP"}}'
+  elif [[ "$*" == *"meta.com/legal"* ]]; then printf '200|'
+  fi
+}
+MetaAITest 4
+instagram_audio=([uregion]="  $Font_Red[CN]$Font_Green   ")
+_meta_join_ig
+printf 'METAAI_JOIN_IG_CN=%s|%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")" "$(clean_ansi "${metaai[utype]}")"
+instagram_audio=()
+
+curl(){
+  if [[ "$*" == *"www.meta.ai"* ]]; then printf '<html>KadabraRootContainer</html>\n200'
+  elif [[ "$*" == *"instagram.com"* ]]; then printf '{"PolarisSiteData",[],{"country_code":"JP"}}'
+  fi
+}
+MetaAITest 4
+printf 'METAAI_BARE_ROOT=%s|%s\n' "$(clean_ansi "${metaai[ustatus]}")" "$(clean_ansi "${metaai[uregion]}")"
 
 curl(){
   if [[ "$*" == *"www.meta.ai"* ]]; then printf '{"isAllowed":false,"blockReason":"LOGIN_REQUIRED","tosRegion":"RO"}\n200'
@@ -1487,13 +1525,17 @@ printf 'ASSOC_SAFE=%s\n' "$([[ "${prov[org]}" == 'LLC "Selectel" $(echo PWNED) `
         "METAAI_HK": "Block|[HK]",
         "METAAI_CN": "China|[CN]|RED",
         "METAAI_TOS_US": "Yes|[US]",
-        "METAAI_NO_RO": "Yes|",
+        "METAAI_NO_RO": "Failed|",
         "METAAI_CHAL": "CAPTCHA|[US]",
         "METAAI_RC28": "Failed",
-        "METAAI_ALLOW_VS_IG_CN": "Yes|[US]",
-        "METAAI_ALLOW_RO_VS_IG_CN": "Yes|",
+        "METAAI_ALLOW_VS_IG_CN": "China|[CN]|",
+        "METAAI_ALLOW_RO_VS_IG_CN": "China|[CN]|",
+        "METAAI_LEGAL_CN": "China|[CN]|",
+        "METAAI_LEGAL_HK": "Yes|[HK]",
+        "METAAI_JOIN_IG_CN": "China|[CN]|",
+        "METAAI_BARE_ROOT": "Failed|[JP]",
         "METAAI_LOGIN": "Limited|[US]",
-        "METAAI_LOGIN_VS_IG_CN": "Limited|[US]",
+        "METAAI_LOGIN_VS_IG_CN": "China|[CN]",
         "METAAI_403_STALE_ALLOW": "Block|[US]",
         "METAAI_503_IG_CN": "Failed|",
         "METAAI_GEOBLK_REASON": "Block|[HK]",
@@ -1589,6 +1631,7 @@ MediaUnlockTest_PrimeVideo_Region 4
 MediaUnlockTest_Reddit 4
 MediaUnlockTest_InstagramAudio 4
 MetaAITest 4
+_meta_join_ig
 MediaUnlockTest_Spotify 4
 ClaudeTest 4
 GeminiTest 4
@@ -1647,8 +1690,11 @@ printf 'DB_PROXY=%s|%s|%s|%s\n' "${mode_lite}" "${maxmind[countrycode]}" "${ip2l
     meta_r = results.get("METAAI", [])
     if not meta_r or meta_r[0] not in ("Yes", "China", "Block", "CAPTCHA", "Limited", "Failed"):
         raise AssertionError(f"Live MetaAI check unexpected result: {meta_r}")
-    if meta_r[0] == "Yes" and meta_r[1] and not re.match(r"^\[[A-Z]{2}\]$", meta_r[1]):
-        raise AssertionError(f"Live MetaAI check invalid 2-letter region: {meta_r}")
+    if meta_r[0] == "Yes" and (not re.match(r"^\[[A-Z]{2}\]$", meta_r[1]) or meta_r[1] == "[CN]"):
+        raise AssertionError(f"Live MetaAI check missing/invalid non-CN 2-letter region: {meta_r}")
+    ig_r_check = results.get("IGAUDIO", [])
+    if len(ig_r_check) >= 2 and ig_r_check[1] == "[CN]" and meta_r[0] == "Yes":
+        raise AssertionError(f"Live MetaAI contradicts IGAudio CN: {meta_r} vs {ig_r_check}")
 
     reddit_r = results.get("REDDIT", [])
     if not reddit_r or reddit_r[0] not in ("Yes", "Block", "Limited"):

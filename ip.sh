@@ -2552,6 +2552,14 @@ rec=$(getent ahostsv6 "$host" 2>/dev/null|awk '$1 ~ /^[0-9a-fA-F:]+([0-9]+\.[0-9
 fi
 [ -n "$rec" ]
 }
+_meta_join_ig(){
+[[ "${instagram_audio[uregion]:-}" == *"[CN]"* ]]||return 0
+if [ "${metaai[can_cn]:-0}" = "1" ];then
+metaai[ustatus]="${smedia[cn]}"
+metaai[uregion]="  $Font_Red[CN]$Font_Green   "
+metaai[utype]="${smedia[nodata]}"
+fi
+}
 function MetaAITest(){
 local temp_info="$Font_Cyan$Font_B${sinfo[ai]}${Font_I}MetaAI $Font_Suffix"
 ((ibar_step+=2))
@@ -2583,12 +2591,18 @@ return
 fi
 http_code=$(printf '%s\n' "$ai_resp"|tail -n 1|tr -d '\r')
 page_body=$(printf '%s\n' "$ai_resp"|sed '$d')
+if ! [[ "$http_code" =~ ^[0-9]{3}$ ]]||[ "$http_code" = "000" ]||[[ "$http_code" =~ ^5[0-9]{2}$ ]];then
+metaai[ustatus]="${smedia[bad]}"
+metaai[uregion]="${smedia[nodata]}"
+metaai[utype]="${smedia[nodata]}"
+return
+fi
 ig_html=$(curl $CurlARG -$1 -sSL --tlsv1.3 --max-time 10 --user-agent "$UA_Browser" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.9" -H "Sec-Fetch-Dest: document" -H "Sec-Fetch-Mode: navigate" -H "Sec-Fetch-Site: none" --compressed "https://www.instagram.com/" 2>/dev/null||true)
-if [ -n "$ig_html" ];then
-ig_cc=$(grep -oE '"PolarisSiteData",\[\],\{"country_code":"[A-Za-z]{2}"' <<<"$ig_html"|head -n 1|sed -E 's/.*"country_code":"([A-Za-z]{2})"/\1/')
-[ -z "$ig_cc" ]&&ig_cc=$(grep -oE '"country_code":"[A-Za-z]{2}"' <<<"$ig_html"|head -n 1|sed -E 's/.*"country_code":"([A-Za-z]{2})"/\1/')
+if [ -n "$ig_html" ]&&! grep -qE "executeChallenge|Temporarily Blocked" <<<"$ig_html";then
+ig_cc=$(grep -oE '"PolarisSiteData",\[\],\{[^{}]*"country_code":"[A-Za-z]{2}"' <<<"$ig_html"|head -n 1|sed -E 's/.*"country_code":"([A-Za-z]{2})"/\1/')
 ig_cc="${ig_cc^^}"
 [ "$ig_cc" = "UK" ]&&ig_cc="GB"
+[[ "$ig_cc" =~ ^(EU|XX|ZZ)$ ]]&&ig_cc=""
 fi
 if [ -n "$page_body" ];then
 if grep -qE "executeChallenge|Temporarily Blocked" <<<"$page_body";then
@@ -2599,7 +2613,7 @@ block_reason=$(printf '%s\n' "$page_body"|awk '{ if (match($0, /\\?"blockReason\
 tos_cc=$(printf '%s\n' "$page_body"|awk '{ if (match($0, /\\?"isAllowed\\?"[^,]*,[^,]*\\?"blockReason\\?"[^,]*,[^,]*\\?"tosRegion\\?"[[:space:]]*:[[:space:]]*\\?"[A-Za-z][A-Za-z][A-Za-z]?\\?"/)) { s=substr($0,RSTART,RLENGTH); if (match(s, /[A-Za-z][A-Za-z][A-Za-z]?\\?"$/)) { r=substr(s,RSTART,RLENGTH); gsub(/[\\"]+/,"",r); print toupper(r); exit } } }')
 [ -z "$tos_cc" ]&&tos_cc=$(printf '%s\n' "$page_body"|awk '{ if (match($0, /\\?"tosRegion\\?"[[:space:]]*:[[:space:]]*\\?"[A-Za-z][A-Za-z][A-Za-z]?\\?"/)) { s=substr($0,RSTART,RLENGTH); sub(/.*:/,"",s); gsub(/[[:space:]\\"]+/,"",s); print toupper(s); exit } }')
 [ "$tos_cc" = "UK" ]&&tos_cc="GB"
-if ! [[ "$tos_cc" =~ ^[A-Z]{2}$ ]]||[ "$tos_cc" = "EU" ]||[ "$tos_cc" = "RO" ];then
+if ! [[ "$tos_cc" =~ ^[A-Z]{2}$ ]]||[[ "$tos_cc" =~ ^(EU|RO|XX|ZZ)$ ]];then
 tos_cc=""
 fi
 if grep -qiE 'AbraGeoBlockedErrorRoot|not yet available in your country' <<<"$page_body";then
@@ -2613,18 +2627,18 @@ fi
 fi
 fi
 fi
+if [ "$ig_cc" = "CN" ]||[ "$tos_cc" = "CN" ];then
+cc="CN"
+else
 cc="${ig_cc:-$tos_cc}"
+fi
 local reg_cell="${smedia[nodata]}"
 if [ "$cc" = "CN" ];then
 reg_cell="  $Font_Red[CN]$Font_Green   "
 elif [[ "$cc" =~ ^[A-Z]{2}$ ]];then
 reg_cell="  [$cc]   "
 fi
-if ! [[ "$http_code" =~ ^[0-9]{3}$ ]]||[ "$http_code" = "000" ]||[[ "$http_code" =~ ^5[0-9]{2}$ ]];then
-metaai[ustatus]="${smedia[bad]}"
-metaai[uregion]="${smedia[nodata]}"
-metaai[utype]="${smedia[nodata]}"
-elif [ "$ai_chal" -eq 1 ];then
+if [ "$ai_chal" -eq 1 ];then
 metaai[ustatus]="${smedia[captcha]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="${smedia[nodata]}"
@@ -2632,60 +2646,50 @@ elif [ "$http_code" = "429" ];then
 metaai[ustatus]="${smedia[limited]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="${smedia[nodata]}"
-elif [ "$ai_geoblk" -eq 1 ];then
-if [ "$cc" = "CN" ];then
+elif [ "$cc" = "CN" ];then
+metaai[can_cn]=1
 metaai[ustatus]="${smedia[cn]}"
 metaai[uregion]="  $Font_Red[CN]$Font_Green   "
-else
+metaai[utype]="${smedia[nodata]}"
+elif [ "$ai_geoblk" -eq 1 ];then
+metaai[can_cn]=1
 metaai[ustatus]="${smedia[no]}"
 metaai[uregion]="$reg_cell"
-fi
-metaai[utype]="${smedia[nodata]}"
-elif [ "$http_code" = "200" ]&&[ "$allowed" = "true" ];then
-local allow_cc=""
-if [[ "$tos_cc" =~ ^[A-Z]{2}$ ]]&&[ "$tos_cc" != "CN" ];then
-allow_cc="$tos_cc"
-elif [[ "$ig_cc" =~ ^[A-Z]{2}$ ]]&&! [[ "$ig_cc" =~ ^(CN|RU|BY|IR|KP|SY|CU)$ ]];then
-allow_cc="$ig_cc"
-fi
-metaai[ustatus]="${smedia[yes]}"
-if [[ "$allow_cc" =~ ^[A-Z]{2}$ ]];then
-metaai[uregion]="  [$allow_cc]   "
-else
-metaai[uregion]="${smedia[nodata]}"
-fi
-metaai[utype]="$resultunlocktype"
-elif [ "$http_code" = "200" ]&&[ "$ai_login_only" -eq 1 ];then
-local login_cc=""
-if [[ "$tos_cc" =~ ^[A-Z]{2}$ ]]&&[ "$tos_cc" != "CN" ];then
-login_cc="$tos_cc"
-elif [[ "$ig_cc" =~ ^[A-Z]{2}$ ]]&&! [[ "$ig_cc" =~ ^(CN|RU|BY|IR|KP|SY|CU)$ ]];then
-login_cc="$ig_cc"
-fi
-metaai[ustatus]="${smedia[limited]}"
-if [[ "$login_cc" =~ ^[A-Z]{2}$ ]];then
-metaai[uregion]="  [$login_cc]   "
-else
-metaai[uregion]="${smedia[nodata]}"
-fi
-metaai[utype]="${smedia[nodata]}"
-elif [ "$cc" = "CN" ];then
-metaai[ustatus]="${smedia[cn]}"
-metaai[uregion]="  $Font_Red[CN]$Font_Green   "
 metaai[utype]="${smedia[nodata]}"
 elif [[ "$cc" =~ ^(RU|BY|IR|KP|SY|CU)$ ]];then
+metaai[can_cn]=1
 metaai[ustatus]="${smedia[no]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="${smedia[nodata]}"
-elif [ "$http_code" = "200" ]&&[ "$allowed" != "false" ]&&grep -qE 'KadabraRootContainer|AbraRoot' <<<"$page_body";then
-metaai[ustatus]="${smedia[yes]}"
+elif [ "$http_code" = "200" ]&&[ "$ai_login_only" -eq 1 ];then
+metaai[can_cn]=1
+metaai[ustatus]="${smedia[limited]}"
 metaai[uregion]="$reg_cell"
+metaai[utype]="${smedia[nodata]}"
+elif [ "$http_code" = "200" ]&&[ "$allowed" = "true" ];then
+metaai[can_cn]=1
+local legal_loc=""
+legal_loc=$(curl $CurlARG -$1 -sS -I --max-time 4 -o /dev/null -w '%{http_code}|%{redirect_url}' "https://www.meta.com/legal/" 2>/dev/null||true)
+if [[ "${legal_loc,,}" =~ ^30[12]\|https?://(www\.)?meta\.com/(zh-)?cn/legal([/?#]|$) ]];then
+metaai[ustatus]="${smedia[cn]}"
+metaai[uregion]="  $Font_Red[CN]$Font_Green   "
+metaai[utype]="${smedia[nodata]}"
+elif [[ "$cc" =~ ^[A-Z]{2}$ ]];then
+metaai[ustatus]="${smedia[yes]}"
+metaai[uregion]="  [$cc]   "
 metaai[utype]="$resultunlocktype"
+else
+metaai[ustatus]="${smedia[bad]}"
+metaai[uregion]="${smedia[nodata]}"
+metaai[utype]="${smedia[nodata]}"
+fi
 elif [ "$http_code" = "403" ]||[ "$http_code" = "451" ];then
+metaai[can_cn]=1
 metaai[ustatus]="${smedia[no]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="${smedia[nodata]}"
 else
+metaai[can_cn]=1
 metaai[ustatus]="${smedia[bad]}"
 metaai[uregion]="$reg_cell"
 metaai[utype]="${smedia[nodata]}"
@@ -4423,6 +4427,7 @@ check_mail "$ver"
 check_dnsbl "$IP"
 fi
 fi
+_meta_join_ig
 [ "${mode_json:-0}" -eq 0 ]&&[ -t 2 ]&&echo -ne "$Font_LineClear" 1>&2
 if [[ $mode_lite -eq 0 ]];then
 local ip_report=$(show_head
